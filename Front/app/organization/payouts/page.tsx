@@ -31,6 +31,7 @@ interface ConnectStatus {
 interface PayoutsResponse {
   summary: {
     total_paid: string;
+    carried_amount: string;
     pending_payout: string;
     next_payout_date: string | null;
     currency: string;
@@ -160,7 +161,7 @@ export default function OrgPayoutsPage() {
                 <span className="hm-welcome-name">Payouts</span>
               </h1>
               <p className="hm-welcome-sub">
-                Reader-funded earnings, paid out to your organization every month.
+                Balances below the payout minimum roll forward. Check each cycle for completed transfers.
               </p>
             </div>
           </div>
@@ -290,10 +291,11 @@ export default function OrgPayoutsPage() {
                 <div className="hm-stat-card">
                   <div className="hm-stat-icon hm-stat-icon-teal">{PendingIcon}</div>
                   <div className="hm-stat-value">${summary?.pending_payout ?? "0.00"}</div>
-                  <div className="hm-stat-label">Pending Payout</div>
+                  <div className="hm-stat-label">Pending payout</div>
+                  <div className="hm-stat-hint">Carried forward · ${summary?.carried_amount ?? "0.00"}</div>
                   <div className="hm-stat-hint">
                     {summary?.next_payout_date
-                      ? `Next: ${new Date(summary.next_payout_date).toLocaleDateString()}`
+                      ? `Next review: ${new Date(summary.next_payout_date + "T00:00:00").toLocaleDateString()}`
                       : "Awaiting next cycle"}
                   </div>
                 </div>

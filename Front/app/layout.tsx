@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "NarLit — Read stories that fund nonprofits",
-  description: "Subscribe to NarLit and every article you finish reading funds the nonprofit that wrote it.",
+  description: "Read stories written by nonprofits and help direct a share of subscription revenue to their work.",
 };
 
 export default function RootLayout({

@@ -23,11 +23,7 @@ export default function CookieBanner() {
   return (
     <div
       style={{
-        position: "fixed",
-        bottom: 16,
-        left: 16,
-        right: 16,
-        zIndex: 60,
+        position: "relative",
         background: "var(--panel)",
         border: "1px solid var(--line)",
         borderRadius: 16,
@@ -39,9 +35,9 @@ export default function CookieBanner() {
         flexWrap: "wrap",
         boxShadow: "0 10px 40px rgba(0,0,0,0.15)",
         maxWidth: 900,
-        margin: "0 auto",
+        margin: "16px auto",
       }}
-      role="dialog"
+      role="region"
       aria-label="Cookie notice"
     >
       <div style={{ flex: 1, minWidth: 240 }}>

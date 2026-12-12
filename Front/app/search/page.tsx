@@ -18,16 +18,16 @@ interface ArticleResult {
 
 interface OrgResult {
   public_id: string;
-  organization_name: string;
-  mission_statement: string | null;
-  category: string | null;
-  logo_url: string | null;
+  name: string;
+  description: string | null;
+  published_articles_count: number;
 }
 
 interface SearchResults {
   articles: ArticleResult[];
   organizations: OrgResult[];
-  suggestions: string[];
+  total: number;
+  suggestions?: string[];
 }
 
 interface User { full_name: string; email: string }
@@ -172,7 +172,7 @@ export default function SearchPage() {
           {results && !searching && (
             <>
               <p style={{ marginTop: 20, color: "var(--muted)", fontSize: "0.9rem" }}>
-                {totalResults} result{totalResults !== 1 ? "s" : ""} for &quot;{query}&quot;
+                {results.total > totalResults ? "Showing "+totalResults+" of " : ""}{results.total} result{results.total !== 1 ? "s" : ""} for &quot;{query}&quot;
               </p>
 
               {totalResults > 0 && (
@@ -193,7 +193,7 @@ export default function SearchPage() {
                 <div style={{ textAlign: "center", padding: 40 }}>
                   <div style={{ fontSize: "3rem" }}>🔍</div>
                   <p className="hm-empty">No results found.</p>
-                  {results.suggestions.length > 0 && (
+                  {!!results.suggestions?.length && (
                     <div style={{ marginTop: 16 }}>
                       <p style={{ fontSize: "0.85rem", color: "var(--muted)" }}>Try:</p>
                       {results.suggestions.map((s) => (
@@ -231,16 +231,16 @@ export default function SearchPage() {
                           color: "white", fontWeight: 800, fontSize: "0.9rem",
                           flexShrink: 0,
                         }}>
-                          {o.organization_name.slice(0, 2).toUpperCase()}
+                          {o.name.slice(0, 2).toUpperCase()}
                         </div>
                         <div>
-                          <h4 style={{ margin: 0, fontSize: "0.95rem" }}>{o.organization_name}</h4>
-                          {o.category && (
-                            <div style={{ fontSize: "0.7rem", color: "var(--muted)" }}>{o.category}</div>
+                          <h4 style={{ margin: 0, fontSize: "0.95rem" }}>{o.name}</h4>
+                          {o.published_articles_count > 0 && (
+                            <div style={{ fontSize: "0.7rem", color: "var(--muted)" }}>{o.published_articles_count} published</div>
                           )}
-                          {o.mission_statement && (
+                          {o.description && (
                             <p style={{ margin: "6px 0 0", fontSize: "0.8rem", color: "var(--muted)" }}>
-                              {o.mission_statement.length > 90 ? `${o.mission_statement.slice(0, 90)}…` : o.mission_statement}
+                              {o.description.length > 90 ? `${o.description.slice(0, 90)}…` : o.description}
                             </p>
                           )}
                         </div>

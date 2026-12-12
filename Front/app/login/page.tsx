@@ -310,7 +310,8 @@ export default function LoginPage() {
 
         {step === "login" && (
           <div className="login-signup-section" suppressHydrationWarning>
-            <p className="login-footer">Don&apos;t have an account?</p>
+              <a className="su-link" href="/signup?resume=1">Resume checkout or resubscribe</a>
+              <p className="login-footer">Don&apos;t have an account?</p>
             <div className="login-signup-buttons" suppressHydrationWarning>
               <a href="/signup" className="login-signup-btn login-signup-btn-user">
                 <span className="login-signup-icon">👤</span>

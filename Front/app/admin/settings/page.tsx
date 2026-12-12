@@ -398,18 +398,8 @@ export default function AdminSettingsPage() {
                     onChange={(e) => updateGroup("payout", { payout_day_of_month: Number(e.target.value) })}
                   />
                 </SettingField>
-                <SettingField label="Automatic execution" hint="Run payouts without manual approval">
-                  <label className="admin-toggle">
-                    <input
-                      type="checkbox"
-                      checked={settings.payout.automatic_execution_enabled}
-                      onChange={(e) => updateGroup("payout", { automatic_execution_enabled: e.target.checked })}
-                    />
-                    <span className="admin-toggle-track" />
-                    <span className="admin-toggle-label">
-                      {settings.payout.automatic_execution_enabled ? "Enabled" : "Disabled"}
-                    </span>
-                  </label>
+                <SettingField label="Execution" hint="An administrator processes eligible batches on or after the configured day.">
+                  <span>Manual approval</span>
                 </SettingField>
                 <SettingField label="Retry attempts" hint="How many times to retry a failed transfer">
                   <input

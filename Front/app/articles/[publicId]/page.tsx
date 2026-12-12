@@ -32,6 +32,8 @@ interface ArticleDetail {
   is_bookmarked: boolean;
   requires_subscription: boolean;
   has_access: boolean;
+  completion: { seconds: number; percent: number; hours: number };
+  can_credit: boolean;
   cover_image_url?: string | null;
   images?: string[];
   related: RelatedArticle[];
@@ -54,10 +56,9 @@ export default function ArticleDetailPage({
   const [markedRead, setMarkedRead] = useState(false);
   const [saving, setSaving] = useState(false);
   const [bookmarking, setBookmarking] = useState(false);
-  // Full body stays hidden behind a "Read full article" CTA until the reader
-  // explicitly opts in. That click is what credits the nonprofit's share.
   const [bodyUnlocked, setBodyUnlocked] = useState(false);
-  const startedAt = useRef<number>(Date.now());
+  const [readPercent, setReadPercent] = useState(0);
+  const [saveError, setSaveError] = useState("");
   const bodyRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -80,33 +81,46 @@ export default function ArticleDetailPage({
           setError(payload?.message ?? "Article not found.");
         } else {
           setArticle(payload.data?.article ?? null);
+          setBodyUnlocked(!!payload.data?.article?.is_read);
+          setMarkedRead(!!payload.data?.article?.is_read);
+          setReadingSeconds(0);
+          setReadPercent(0);
         }
       } catch {
         setError("Failed to load article.");
       }
       setLoading(false);
-      startedAt.current = Date.now();
     });
   }, [publicId]);
 
-  // Once we know the article, auto-unlock the body if the reader has already
-  // paid for it (previous completed read) — no need to make them click again.
   useEffect(() => {
-    if (article?.is_read) setBodyUnlocked(true);
-  }, [article?.is_read]);
+    if (!article?.can_credit || !bodyUnlocked || markedRead) return;
+    let elapsed = 0;
+    let last = performance.now();
+    function tick() {
+      const now = performance.now();
+      const delta = Math.min(500, now - last);
+      last = now;
+      const rect = bodyRef.current?.getBoundingClientRect();
+      if (!rect || document.hidden || rect.top >= window.innerHeight || rect.bottom <= 0 || !rect.height) return;
+      elapsed += delta;
+      setReadingSeconds(Math.floor(elapsed / 1000));
+      const depth = Math.floor(100 * (window.innerHeight - rect.top) / rect.height);
+      setReadPercent(previous => Math.max(previous, Math.min(100, depth)));
+    }
+    const timer = setInterval(tick, 250);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [article?.can_credit, article?.public_id, bodyUnlocked, markedRead]);
 
-  // Reading-time counter only runs while the body is actually visible.
-  useEffect(() => {
-    if (!article || !article.has_access || !bodyUnlocked || markedRead) return;
-    startedAt.current = Date.now();
-    const interval = setInterval(() => {
-      setReadingSeconds(Math.floor((Date.now() - startedAt.current) / 1000));
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [article, bodyUnlocked, markedRead]);
+  const ready = !!article?.can_credit && readPercent >= article.completion.percent && readingSeconds >= article.completion.seconds;
 
-  async function markRead(readPercent: number) {
-    if (!article || markedRead || saving) return;
+  async function markRead() {
+    if (!article || markedRead || !ready || saving) return;
+    setSaveError("");
     setSaving(true);
     try {
       const res = await apiFetch(`/member/articles/${article.public_id}/read`, {
@@ -116,31 +130,20 @@ export default function ArticleDetailPage({
           reading_seconds: readingSeconds,
         }),
       });
-      if (res.ok) {
-        setMarkedRead(true);
-        setArticle({ ...article, is_read: true });
+      const result = await res.json();
+      const read = result.data?.read;
+      if (!res.ok || !(read?.counted_for_payout || read?.already_credited)) {
+        setSaveError(res.ok ? "The reading requirements changed. Refresh to see the current requirements." : "Could not record this read. Please try again.");
+        return;
       }
+      setMarkedRead(true);
+      setArticle({ ...article, is_read: true });
     } catch {
-      /* ignore */
+      setSaveError("Could not record this read. Please try again.");
     } finally {
       setSaving(false);
     }
   }
-
-  /** The reader confirms they want to open the full article. */
-  async function unlockAndRead() {
-    if (!article || !article.has_access || saving) return;
-    setBodyUnlocked(true);
-    // Fire-and-forget the credit; the UI opens immediately either way.
-    // The backend ignores repeat credits for the same article (see
-    // UserImpactDashboardService::recordRead).
-    if (!article.is_read) {
-      void markRead(100);
-    }
-  }
-
-  // The read is now triggered explicitly by the unlock CTA, so no scroll tracking.
-  // (A scroll-based auto-mark would make it feel like the reader is paying by accident.)
 
   async function toggleBookmark() {
     if (!article || bookmarking) return;
@@ -158,7 +161,7 @@ export default function ArticleDetailPage({
 
   async function shareArticle() {
     if (!article) return;
-    const url = window.location.href;
+    const url = window.location.origin + "/preview/" + encodeURIComponent(publicId);
     if (navigator.share) {
       try { await navigator.share({ title: article.title, text: article.excerpt ?? undefined, url }); }
       catch { /* user canceled */ }
@@ -323,18 +326,18 @@ export default function ArticleDetailPage({
               <button
                 type="button"
                 className="hm-article-btn"
-                onClick={unlockAndRead}
+                onClick={() => setBodyUnlocked(true)}
                 disabled={saving}
                 style={{ display: "inline-block" }}
               >
                 {saving ? "Opening…" : "Read full article →"}
               </button>
-              {!article.is_read && (
+              {article.can_credit && !article.is_read && (
                 <p
                   className="hm-panel-sub"
                   style={{ fontSize: "0.8rem", marginTop: 12, color: "var(--muted)" }}
                 >
-                  Opening this story credits a small share of your subscription to {article.organization.name ?? "this nonprofit"}.
+                  Read at least {article.completion.percent}% for {article.completion.seconds} seconds, then mark the story complete to support {article.organization.name ?? "this nonprofit"}.
                 </p>
               )}
             </div>
@@ -353,6 +356,17 @@ export default function ArticleDetailPage({
             </div>
           )}
 
+          {!locked && bodyUnlocked && article.can_credit && (
+            <div className="hm-panel" style={{ marginTop: 24, padding: 20 }}>
+              {markedRead ? <p role="status">Read counted. One credit per story every {article.completion.hours} hours.</p> : <>
+                <p>Reading progress · {readPercent}% of {article.completion.percent}% required · {readingSeconds} of {article.completion.seconds} seconds</p>
+                <button type="button" className="hm-article-btn" disabled={!ready || saving} onClick={markRead}>
+                  {saving ? "Saving…" : saveError ? "Try again" : "Mark story complete"}
+                </button>
+                {saveError && <p role="alert">{saveError}</p>}
+              </>}
+            </div>
+          )}
           {!locked && bodyUnlocked && article.images && article.images.length > 0 && (
             <div className="ar-gallery">
               {article.images.map((src) => (

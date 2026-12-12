@@ -33,6 +33,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     { href: "/admin/subscriptions",  label: "Subscriptions",  icon: "💳" },
     { href: "/admin/payouts",        label: "Payouts",        icon: "💰" },
     { href: "/admin/analytics",      label: "Analytics",      icon: "📊" },
+    { href: "/admin/support",        label: "Support",        icon: "✉" },
     { href: "/admin/audit",          label: "Audit log",      icon: "📋" },
     { href: "/admin/settings",       label: "Settings",       icon: "⚙️" },
   ];

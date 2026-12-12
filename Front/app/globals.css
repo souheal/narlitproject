@@ -5634,3 +5634,18 @@ img, video { max-width: 100%; }
   .admin-tab { flex: 0 0 auto; white-space: nowrap; }
   .admin-page-header > * { min-width: 0; }
 }
+
+/* Keep primary labels readable and make keyboard focus visible. */
+:root { --teal-deep: #00677a; --muted: #506569; }
+.narlit-button-primary, .hm-article-btn, .hm-nav-cta, .landing-button-primary {
+  color: white;
+  background: #00655f;
+}
+.su-plan-active { border: 2px solid #00655f; background: #e4f4ee; }
+.su-plan-active .su-plan-title::before { content: "✓ "; }
+.su-plan-note, .su-plan-price, .su-step-active { color: #005a57; }
+:focus-visible, .org-upload-area:focus-within { outline: 3px solid #006b81; outline-offset: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

@@ -38,8 +38,8 @@ const STEPS = [
 ];
 
 const STATS = [
-  { value: "~$2.31", label: "of every $7 goes to nonprofits" },
-  { value: "80%", label: "read counts as a finished story" },
+  { value: "Monthly", label: "shared nonprofit fund" },
+  { value: "Reads", label: "help direct funding" },
   { value: "100%", label: "verified U.S. nonprofits" },
 ];
 

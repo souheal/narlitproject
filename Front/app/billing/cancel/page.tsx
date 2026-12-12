@@ -11,8 +11,8 @@ export default function BillingCancelPage() {
           and try the Stripe checkout again.
         </p>
         <div className="state-actions">
-          <Link href="/signup" className="landing-button landing-button-primary">
-            Return to signup
+          <Link href="/signup?resume=1" className="landing-button landing-button-primary">
+            Resume checkout
           </Link>
         </div>
       </section>
