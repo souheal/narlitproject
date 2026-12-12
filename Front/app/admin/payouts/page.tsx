@@ -14,11 +14,6 @@ interface Batch {
   period_end: string;
   status: string;
   total_amount: string;
-  total_distributed?: string;
-  eligible_on?: string;
-  carried_in?: string;
-  payable_amount?: string;
-  held_amount?: string;
   total_organizations: number;
   total_items: number;
   currency: string;
@@ -131,7 +126,6 @@ function AdminPayoutsPageContent() {
       const data = await res.json();
       if (res.ok) {
         const detail = data.data?.payout_batch;
-        if (detail?.batch) setOpenBatch(detail.batch);
         setItems(detail?.items ?? []);
         setHistory(detail?.admin_action_history ?? []);
       } else {
@@ -153,11 +147,9 @@ function AdminPayoutsPageContent() {
         const res = await adminFetch(`/admin/payouts/${openId}`);
         const data = await res.json();
         if (!res.ok) { setError(data?.message ?? "Failed to load payout batch."); return; }
-        const payload = data.data?.payout_batch;
-        const detail = payload?.batch ?? payload;
+        const detail = data.data?.payout_batch;
         if (!detail) return;
         const stub: Batch = {
-          ...detail,
           public_id: detail.public_id,
           period_start: detail.period_start,
           period_end: detail.period_end,
@@ -170,8 +162,8 @@ function AdminPayoutsPageContent() {
           executed_at: detail.executed_at,
         };
         setOpenBatch(stub);
-        setItems(payload.items ?? []);
-        setHistory(payload.admin_action_history ?? []);
+        setItems(detail.items ?? []);
+        setHistory(detail.admin_action_history ?? []);
       } catch {
         setError("Failed to load payout batch.");
       }
@@ -202,7 +194,7 @@ function AdminPayoutsPageContent() {
       const res = await adminFetch(`/admin/payouts/${b.public_id}/execute`, { method: "POST" });
       const data = await res.json();
       if (!res.ok) { setError(data?.message ?? "Failed to execute."); return; }
-      setFeedback("Batch submitted. Check item statuses for completed transfers and held balances.");
+      setFeedback("Payout batch executed. Stripe transfers initiated.");
       setExecuteBatchTarget(null);
       fetchAll();
       if (openBatch?.public_id === b.public_id) openBatchDetails(b);
@@ -287,7 +279,7 @@ function AdminPayoutsPageContent() {
             <span style={{ fontSize: "1.6rem", fontWeight: 900, color: summary.organizations_missing_stripe > 0 ? "var(--orange)" : undefined }}>
               {summary.organizations_missing_stripe}
             </span>
-            <span className="admin-stat-hint">won’t receive payouts</span>
+            <span className="admin-stat-hint">won't receive payouts</span>
           </div>
         </div>
       )}
@@ -328,7 +320,7 @@ function AdminPayoutsPageContent() {
           <div className="admin-chart-empty">
             <span className="admin-chart-empty-icon">💸</span>
             <span className="admin-chart-empty-title">No payout batches yet</span>
-            <span className="admin-chart-empty-hint">Generate a batch to distribute this period’s earnings to organizations.</span>
+            <span className="admin-chart-empty-hint">Generate a batch to distribute this period's earnings to organizations.</span>
           </div>
         )}
         {!loading && batches.length > 0 && (
@@ -359,7 +351,7 @@ function AdminPayoutsPageContent() {
                   <div className="admin-batch-stats">
                     <div className="admin-batch-amount">
                       <span className="admin-batch-amount-value">${b.total_amount}</span>
-                      <span className="admin-batch-amount-currency">{b.currency} pool · ${b.total_distributed ?? "0.00"} transferred</span>
+                      <span className="admin-batch-amount-currency">{b.currency}</span>
                     </div>
                     <div className="admin-batch-counts">
                       <span>🏢 {b.total_organizations}</span>
@@ -400,9 +392,6 @@ function AdminPayoutsPageContent() {
             </h3>
             <p style={{ color: "var(--muted)", fontSize: "0.85rem" }}>
               ${openBatch.total_amount} across {openBatch.total_organizations} organizations · Status: <strong>{openBatch.status}</strong>
-              <br />Transferred ${openBatch.total_distributed ?? "0.00"} · Carried in ${openBatch.carried_in ?? "0.00"}
-              {" · Held $" + (openBatch.held_amount ?? "0.00")}
-              {openBatch.eligible_on && " · Eligible " + openBatch.eligible_on}
             </p>
 
             {itemsLoading && (
@@ -532,13 +521,14 @@ function AdminPayoutsPageContent() {
         open={executeBatchTarget !== null}
         title="Execute payout batch?"
         variant="danger"
-        confirmLabel="Process batch"
+        confirmLabel="Send transfers"
         loading={isPending}
         message={
           executeBatchTarget ? (
             <>
-              Submit eligible transfers of up to <strong>${executeBatchTarget.payable_amount ?? executeBatchTarget.total_amount}</strong>.
-              Held balances of ${executeBatchTarget.held_amount ?? "0.00"} carry forward. Period{" "}
+              You are about to send <strong>${executeBatchTarget.total_amount}</strong>{" "}
+              to <strong>{executeBatchTarget.total_organizations}</strong> organizations
+              via Stripe Connect for the period{" "}
               <strong>
                 {new Date(executeBatchTarget.period_start).toLocaleDateString()}
                 {" — "}

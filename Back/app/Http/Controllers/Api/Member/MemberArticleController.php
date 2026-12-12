@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api\Member;
 use App\Exceptions\ApiException;
 use App\Http\Controllers\Controller;
 use App\Models\Article;
-use App\Services\Billing\SubscriptionService;
 use App\Services\Impact\UserImpactDashboardService;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -17,7 +16,8 @@ class MemberArticleController extends Controller
 
     public function __construct(
         protected UserImpactDashboardService $dashboardService,
-    ) {}
+    ) {
+    }
 
     public function index(Request $request): JsonResponse
     {
@@ -43,11 +43,6 @@ class MemberArticleController extends Controller
 
         if ($article === null) {
             throw new ApiException('The requested article was not found.', 404);
-        }
-
-        if (! app(SubscriptionService::class)->userHasActiveSubscription($request->user())
-            || $article->organizationProfile?->user_id === $request->user()->id) {
-            throw new ApiException('Only subscribing readers can credit this story.', 403);
         }
 
         $data['ip_address'] = $request->ip();

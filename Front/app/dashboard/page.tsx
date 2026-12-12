@@ -215,7 +215,7 @@ export default function DashboardPage() {
             <div className="hm-stat-card">
               <div className="hm-stat-icon hm-stat-icon-orange">$</div>
               <div className="hm-stat-value">${impact?.donated_this_month ?? "0.00"}</div>
-              <div className="hm-stat-label">Estimated impact this month</div>
+              <div className="hm-stat-label">Donated This Month</div>
               <div className="hm-stat-hint">
                 {impact ? `${impact.donated_delta_from_last_month.startsWith("-") ? "" : "+"}$${impact.donated_delta_from_last_month} from last month` : "—"}
               </div>
@@ -305,7 +305,7 @@ export default function DashboardPage() {
             {/* Where your money goes */}
             <section className="hm-panel">
               <h2 className="hm-panel-title">Where Your ${subscriptionAmount} Goes</h2>
-              <p className="hm-panel-sub">This month’s breakdown</p>
+              <p className="hm-panel-sub">This month's breakdown</p>
               {loading && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 12 }} aria-busy="true" aria-label="Loading breakdown">
                   {Array.from({ length: 3 }).map((_, i) => (

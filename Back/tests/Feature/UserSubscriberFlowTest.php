@@ -62,7 +62,7 @@ class UserSubscriberFlowTest extends TestCase
 
         $this->assertNotNull($otp);
 
-        $verified = $this->postJson('/api/v1/auth/verify-otp', [
+        $this->postJson('/api/v1/auth/verify-otp', [
             'email' => 'muhannad@test.com',
             'otp' => $otp,
         ])
@@ -70,7 +70,6 @@ class UserSubscriberFlowTest extends TestCase
             ->assertJsonPath('data.next_step', 'payment');
 
         $this->postJson('/api/v1/billing/checkout', [
-            'checkout_token' => $verified->json('data.checkout_token'),
             'email' => 'muhannad@test.com',
             'subscription_plan' => 'monthly',
         ])

@@ -9,7 +9,6 @@ use App\Services\Admin\PlatformSettingsService;
 use App\Services\Auth\RegistrationService;
 use Illuminate\Support\Str;
 use Stripe\Exception\ApiErrorException;
-use Stripe\Exception\InvalidRequestException;
 use Stripe\StripeClient;
 
 class StripeCheckoutService
@@ -20,11 +19,8 @@ class StripeCheckoutService
         protected PlatformSettingsService $settings,
     ) {}
 
-    public function createForVerifiedUser(User $user, ?string $requestedPlan = null, ?string $expectedPrice = null): array
+    public function createForVerifiedUser(User $user, ?string $requestedPlan = null): array
     {
-        if ($user->deleted_at || ! in_array($user->role?->name, ['user', 'subscriber'], true)) {
-            throw new ApiException('Checkout requires a reader account.', 403);
-        }
         if ($user->email_verified_at === null) {
             throw new ApiException('OTP verification is required before starting checkout.', 403);
         }
@@ -35,9 +31,6 @@ class StripeCheckoutService
 
         $planKey = (string) ($requestedPlan ?? cache()->get($this->registrationService->planCacheKey($user->id), 'monthly'));
         $plan = $this->resolvePlan($planKey);
-        if ($expectedPrice !== null && round((float) $expectedPrice * 100) !== round((float) $plan['display_price'] * 100)) {
-            throw new ApiException('The plan price changed. Review the new price before paying.', 409);
-        }
 
         if ((bool) config('services.stripe.fake_checkout', false)) {
             return $this->completeFakeCheckout($user, $plan);
@@ -54,21 +47,6 @@ class StripeCheckoutService
         }
 
         try {
-            $key = 'checkout:open:'.$user->public_id;
-            $prior = cache()->get($key);
-            if ($prior) {
-                $session = $this->client()->checkout->sessions->retrieve($prior['id']);
-                if ($session->status === 'complete') {
-                    throw new ApiException('Payment submitted. Please wait for confirmation before retrying.', 409);
-                }
-                if ($session->status === 'open') {
-                    if ($prior['price'] === $plan['stripe_price_id'] && $prior['amount'] === $plan['display_price']) {
-                        return ['checkout_session_id' => $session->id, 'checkout_url' => $session->url, 'expires_at' => $session->expires_at];
-                    }
-                    $this->client()->checkout->sessions->expire($session->id);
-                }
-                cache()->forget($key);
-            }
             $session = $this->createStripeCheckoutSession([
                 'mode' => 'subscription',
                 'customer' => $customerId,
@@ -93,9 +71,7 @@ class StripeCheckoutService
                         'plan' => $plan['key'],
                     ],
                 ],
-            ], $this->checkoutIdempotencyKey($user, $plan['key']).':'.$plan['stripe_price_id'].':'.($prior['id'] ?? 'initial'));
-            cache()->put($key, ['id' => $session->id, 'price' => $plan['stripe_price_id'], 'amount' => $plan['display_price']],
-                max(60, $session->expires_at - time()));
+            ], $this->checkoutIdempotencyKey($user, $plan['key']));
         } catch (ApiErrorException $exception) {
             throw new ApiException('Unable to create the checkout session. Please try again.', 502);
         }
@@ -105,29 +81,6 @@ class StripeCheckoutService
             'checkout_url' => $session->url,
             'expires_at' => $session->expires_at,
         ];
-    }
-
-    public function status(string $id): string
-    {
-        try {
-            $session = $this->client()->checkout->sessions->retrieve($id);
-        } catch (InvalidRequestException) {
-            return 'failed';
-        } catch (ApiErrorException) {
-            throw new ApiException('Unable to check payment. Please try again.', 502);
-        }
-
-        if ($session->mode !== 'subscription' || $session->status === 'expired') {
-            return 'failed';
-        }
-        if ($session->status !== 'complete' || ! in_array($session->payment_status, ['paid', 'no_payment_required'], true)) {
-            return 'pending';
-        }
-
-        return Subscription::query()->where('stripe_subscription_id', $session->subscription)
-            ->where('stripe_customer_id', $session->customer)->where('user_id', $session->client_reference_id)
-            ->where('status', 'active')->where('expires_at', '>', now())
-            ->whereHas('user', fn ($q) => $q->where('is_active', true))->exists() ? 'active' : 'pending';
     }
 
     protected function resolvePlan(string $planKey): array
@@ -157,7 +110,7 @@ class StripeCheckoutService
                 'name' => is_scalar($plan['name'] ?? null) ? (string) $plan['name'] : (string) $plan['key'],
                 'billing_interval' => is_scalar($plan['billing_interval'] ?? null) ? (string) $plan['billing_interval'] : '',
                 'display_price' => is_scalar($plan['display_price'] ?? null) ? (string) $plan['display_price'] : '',
-                'stripe_price_id' => (string) ($plan['stripe_price_id'] ?? ''),
+                'stripe_price_id' => (string) $plan['stripe_price_id'],
                 'enabled' => true,
             ];
         }
@@ -182,8 +135,8 @@ class StripeCheckoutService
         $subscription = $this->subscriptionService->syncSubscription($user, [
             'public_id' => (string) Str::uuid(),
             'stripe_customer_id' => 'fake_customer_'.$user->id,
-            'stripe_subscription_id' => 'fake_subscription_'.$user->id.'_'.Str::uuid(),
-            'plan' => $plan['billing_interval'],
+            'stripe_subscription_id' => 'fake_subscription_'.$user->id.'_'.$startedAt->timestamp,
+            'plan' => $plan['key'],
             'amount' => $plan['display_price'],
             'currency' => strtoupper((string) config('services.stripe.currency', 'USD')),
             'status' => 'active',
@@ -193,7 +146,6 @@ class StripeCheckoutService
             'trial_ends_at' => null,
             'metadata' => [
                 'checkout_mode' => 'fake',
-                'plan_key' => $plan['key'],
             ],
         ]);
 
@@ -233,26 +185,9 @@ class StripeCheckoutService
 
     protected function createStripeCheckoutSession(array $payload, string $idempotencyKey): object
     {
-        $plan = $this->resolvePlan($payload['metadata']['plan']);
-        if ($plan['stripe_price_id'] !== $payload['line_items'][0]['price']) {
-            throw new ApiException('Plan changed during checkout. Please try again.', 409);
-        }
-        self::validatePrice($this->client(), $plan);
-
         return $this->client()->checkout->sessions->create($payload, [
             'idempotency_key' => $idempotencyKey,
         ]);
-    }
-
-    public static function validatePrice(StripeClient $client, array $plan): void
-    {
-        $price = $client->prices->retrieve($plan['stripe_price_id']);
-        if (! $price->active || $price->unit_amount !== (int) round($plan['display_price'] * 100)
-            || strtoupper($price->currency) !== strtoupper(config('services.stripe.currency', 'USD'))
-            || $price->recurring->interval !== ($plan['billing_interval'] === 'yearly' ? 'year' : 'month')
-            || $price->recurring->interval_count !== 1) {
-            throw new ApiException('The payment price does not match this plan. Please contact support.', 409);
-        }
     }
 
     protected function checkoutIdempotencyKey(User $user, string $planKey): string

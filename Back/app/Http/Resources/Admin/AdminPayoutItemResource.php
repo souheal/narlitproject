@@ -44,7 +44,7 @@ class AdminPayoutItemResource extends JsonResource
     protected function deriveStatus(?string $transferStatus): string
     {
         return match ($transferStatus) {
-            PayoutItem::COMPLETED => 'paid',
+            'succeeded' => 'paid',
             'failed' => 'failed',
             'pending' => 'pending',
             'canceled' => 'canceled',

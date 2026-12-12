@@ -31,9 +31,6 @@ class CreateCheckoutSessionRequest extends FormRequest
 
         return [
             'email' => ['required', 'string', 'email:rfc', 'max:255'],
-            'checkout_token' => ['nullable', 'string', 'size:64'],
-            'password' => ['nullable', 'string', 'max:255'],
-            'expected_price' => ['nullable', 'numeric', 'min:0'],
             'subscription_plan' => ['sometimes', Rule::in($keys)],
         ];
     }

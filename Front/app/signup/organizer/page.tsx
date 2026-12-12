@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState, useTransition } from "react";
+import { FormEvent, useState, useTransition, useRef } from "react";
 
 type Step = "personal" | "organization" | "documents" | "verify" | "pending";
 
@@ -41,16 +41,9 @@ export default function OrganizerSignupPage() {
   const [statusMsg, setStatusMsg]         = useState("");
   const [errorMsg, setErrorMsg]           = useState("");
   const [isPending, startTransition]      = useTransition();
+  const fileInputRef                      = useRef<HTMLInputElement>(null);
 
   const stepIndex = STEPS.findIndex((s) => s.key === step);
-
-  const previousStep = useRef(step);
-  useEffect(() => {
-    if (previousStep.current !== step) {
-      previousStep.current = step;
-      document.querySelector<HTMLInputElement>(".su-form input")?.focus();
-    }
-  }, [step]);
 
   function pField(key: keyof typeof initialPersonal) {
     return (v: string) => setPersonal((f) => ({ ...f, [key]: v }));
@@ -204,7 +197,7 @@ export default function OrganizerSignupPage() {
 
         {/* ── Feedback ── */}
         {statusMsg && <p className="narlit-feedback narlit-feedback-success">{statusMsg}</p>}
-        {errorMsg  && <p role="alert" className="narlit-feedback narlit-feedback-error">{errorMsg}</p>}
+        {errorMsg  && <p className="narlit-feedback narlit-feedback-error">{errorMsg}</p>}
 
         {/* ── Step 1: Personal ── */}
         {step === "personal" && (
@@ -257,7 +250,7 @@ export default function OrganizerSignupPage() {
               <h3 className="org-step-title">Upload Certificate</h3>
             </div>
 
-            <div className="org-upload-area" suppressHydrationWarning>
+            <div className="org-upload-area" suppressHydrationWarning onClick={() => fileInputRef.current?.click()}>
               {certificateFile ? (
                 <div className="org-upload-selected" suppressHydrationWarning>
                   <span className="org-upload-icon">📄</span>
@@ -268,22 +261,16 @@ export default function OrganizerSignupPage() {
                 <div className="org-upload-placeholder" suppressHydrationWarning>
                   <span className="org-upload-icon">📁</span>
                   <span className="org-upload-text">Click to upload registration certificate</span>
-                  <span className="org-upload-hint">PDF only — max 10 MB</span>
+                  <span className="org-upload-hint">PDF, JPG, PNG — max 10 MB</span>
                 </div>
               )}
               <input
-                aria-label="Registration certificate, PDF up to 10 MB"
+                ref={fileInputRef}
                 type="file"
-                accept=".pdf,application/pdf"
+                accept=".pdf,.jpg,.jpeg,.png"
                 className="org-upload-input"
                 onChange={(e) => {
                   const file = e.target.files?.[0] ?? null;
-                  if (file && (!/\.pdf$/i.test(file.name) || (file.type && file.type !== "application/pdf") || file.size > 10 * 1024 * 1024)) {
-                    setErrorMsg("Choose a PDF file up to 10 MB.");
-                    setCertFile(null);
-                    e.target.value = "";
-                    return;
-                  }
                   setCertFile(file);
                   if (file) setErrorMsg("");
                 }}
@@ -292,7 +279,7 @@ export default function OrganizerSignupPage() {
 
             <div className="org-info-note" suppressHydrationWarning>
               <span>ℹ️</span>
-              <p>Our team will review your details within 2–3 business days. You’ll receive an email once approved.</p>
+              <p>Our team will review your details within 2–3 business days. You'll receive an email once approved.</p>
             </div>
 
             <div className="su-actions" suppressHydrationWarning>

@@ -13,13 +13,20 @@ class MemberAccountController extends Controller
 {
     use ApiResponse;
 
-    public function __construct(protected MemberAccountService $service) {}
+    public function __construct(protected MemberAccountService $service)
+    {
+    }
+
+    public function export(Request $request): JsonResponse
+    {
+        return $this->success('Data export requested.', $this->service->requestExport($request->user()));
+    }
 
     public function download(Request $request): StreamedResponse
     {
         $payload = $this->service->download($request->user());
         $json = json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-        $filename = 'narlit-data-'.now()->format('Ymd-His').'.json';
+        $filename = 'narlit-data-' . now()->format('Ymd-His') . '.json';
 
         return response()->streamDownload(
             function () use ($json): void {

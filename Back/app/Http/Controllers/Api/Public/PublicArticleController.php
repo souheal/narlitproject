@@ -14,7 +14,8 @@ class PublicArticleController extends Controller
 
     public function __construct(
         protected PublicArticleService $articles,
-    ) {}
+    ) {
+    }
 
     public function featured(Request $request): JsonResponse
     {
@@ -36,6 +37,6 @@ class PublicArticleController extends Controller
         return $this->success(
             'Article retrieved.',
             $this->articles->show($publicId, $user),
-        )->header('Cache-Control', 'private, no-store');
+        );
     }
 }

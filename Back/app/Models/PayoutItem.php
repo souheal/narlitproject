@@ -7,8 +7,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class PayoutItem extends Model
 {
-    public const COMPLETED = 'completed';
-
     protected $fillable = [
         'payout_batch_id',
         'organization_profile_id',

@@ -8,7 +8,6 @@ use App\Models\ArticleRead;
 use App\Models\Bookmark;
 use App\Models\Subscription;
 use App\Models\User;
-use App\Services\Admin\PlatformSettingsService;
 use App\Support\ArticleMedia;
 
 class PublicArticleService
@@ -57,21 +56,12 @@ class PublicArticleService
         }
 
         $data = $this->transform($article);
+        $data['body'] = $article->content;
         $data['requires_subscription'] = true;
         $data['has_access'] = $isOwner || $this->hasActiveSubscription($user);
-        $data['body'] = $data['has_access'] ? $article->content : null;
-        $policy = app(PlatformSettingsService::class)->group('content');
-        $data['completion'] = [
-            'seconds' => (int) $policy['minimum_reading_seconds'],
-            'percent' => (int) $policy['minimum_scroll_percentage'],
-            'hours' => (int) $policy['one_counted_read_period_hours'],
-        ];
-        $data['can_credit'] = $data['has_access'] && ! $isOwner;
         $data['is_read'] = $user !== null && ArticleRead::query()
             ->where('user_id', $user->id)
             ->where('article_id', $article->id)
-            ->where('counted_for_payout', true)
-            ->where('created_at', '>', now()->subHours($data['completion']['hours']))
             ->exists();
         $data['is_bookmarked'] = $user !== null && Bookmark::query()
             ->where('user_id', $user->id)
@@ -84,7 +74,7 @@ class PublicArticleService
 
     protected function hasActiveSubscription(?User $user): bool
     {
-        if ($user === null || ! $user->is_active || $user->deleted_at) {
+        if ($user === null) {
             return false;
         }
 
@@ -94,6 +84,7 @@ class PublicArticleService
             ->where(function ($query): void {
                 $query->whereNull('expires_at')->orWhere('expires_at', '>', now());
             })
+            ->whereNull('canceled_at')
             ->exists();
     }
 
@@ -121,7 +112,7 @@ class PublicArticleService
             ? collect()
             : ArticleRead::query()
                 ->where('user_id', $user->id)
-                ->whereIn('article_id', $related->pluck('id'))->where('counted_for_payout', true)
+                ->whereIn('article_id', $related->pluck('id'))
                 ->pluck('article_id')
                 ->all();
 
@@ -152,6 +143,7 @@ class PublicArticleService
             'title' => $article->title,
             'slug' => $article->slug,
             'excerpt' => $article->excerpt,
+            'content' => $article->content,
             'category' => $article->category,
             'organization' => [
                 'public_id' => $organization?->public_id,

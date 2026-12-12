@@ -27,7 +27,6 @@ class AdminPayoutManagementTest extends TestCase
         Config::set('services.stripe.fake_checkout', true);
         Config::set('services.impact.nonprofit_share_percent', 33);
         $this->createTestSchema();
-        (require database_path('migrations/2026_07_13_010000_create_platform_settings_table.php'))->up();
     }
 
     protected function tearDown(): void
@@ -47,8 +46,6 @@ class AdminPayoutManagementTest extends TestCase
         $this->payment($subscription, '100.00', '3.00', '90.00', now()->startOfMonth()->addDays(2));
         $this->readForOrganization($orgA, $subscriber, 2, 20);
         $this->readForOrganization($orgB, $subscriber, 1, 10);
-        Carbon::setTestNow(Carbon::parse('2026-08-01'));
-        (require database_path('migrations/2026_12_12_000001_reconcile_billing_history.php'))->up();
 
         Sanctum::actingAs($admin);
 
@@ -58,8 +55,7 @@ class AdminPayoutManagementTest extends TestCase
         ])
             ->assertOk()
             ->assertJsonPath('data.calculation.pool_amount', '29.70')
-            ->assertJsonPath('data.calculation.distributed_amount', '0.00')
-            ->assertJsonPath('data.calculation.held_amount', '29.70')
+            ->assertJsonPath('data.calculation.distributed_amount', '29.70')
             ->assertJsonPath('data.calculation.inputs.net_collected_subscription_revenue', '90.00')
             ->assertJsonPath('data.calculation.inputs.nonprofit_share_percent', 33)
             ->assertJsonPath('data.calculation.items.0.payout_amount', '19.80')
@@ -71,7 +67,7 @@ class AdminPayoutManagementTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('data.payout_batch.batch.total_pool', '29.70')
             ->assertJsonPath('data.payout_batch.batch.status', 'pending')
-            ->assertJsonPath('data.payout_batch.items.0.transfer_status', 'on_hold');
+            ->assertJsonPath('data.payout_batch.items.0.transfer_status', 'pending');
 
         $publicId = $response->json('data.payout_batch.batch.public_id');
         $createdBatch = PayoutBatch::where('public_id', $publicId)->firstOrFail();

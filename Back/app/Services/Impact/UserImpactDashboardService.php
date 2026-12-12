@@ -8,42 +8,41 @@ use App\Models\ImpactTransaction;
 use App\Models\ImpactWallet;
 use App\Models\Subscription;
 use App\Models\User;
-use App\Services\Admin\PlatformSettingsService;
 use App\Support\ArticleMedia;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class UserImpactDashboardService
 {
-    public function __construct(private PlatformSettingsService $settings) {}
-
     public function dashboard(User $user): array
     {
         $monthStart = now()->startOfMonth();
         $nextMonthStart = $monthStart->copy()->addMonth();
         $previousMonthStart = $monthStart->copy()->subMonth();
+        $completedPercent = (int) config('services.impact.completed_read_percent', 80);
 
         $subscription = $this->activeSubscription($user);
         $monthlyDonation = (float) ImpactTransaction::query()
             ->where('user_id', $user->id)
-            ->where('created_at', '>=', $monthStart)->where('created_at', '<', $nextMonthStart)
+            ->whereBetween('created_at', [$monthStart, $nextMonthStart])
             ->sum('amount');
 
         $previousMonthlyDonation = (float) ImpactTransaction::query()
             ->where('user_id', $user->id)
-            ->where('created_at', '>=', $previousMonthStart)->where('created_at', '<', $monthStart)
+            ->whereBetween('created_at', [$previousMonthStart, $monthStart])
             ->sum('amount');
 
         $articlesRead = ArticleRead::query()
             ->where('user_id', $user->id)
-            ->where('counted_for_payout', true)
+            ->where('read_percent', '>=', $completedPercent)
             ->count();
 
         $nonprofitsFunded = ImpactTransaction::query()
             ->where('user_id', $user->id)
-            ->where('created_at', '>=', $monthStart)->where('created_at', '<', $nextMonthStart)
+            ->whereBetween('created_at', [$monthStart, $nextMonthStart])
             ->distinct('organization_profile_id')
             ->count('organization_profile_id');
 
@@ -86,19 +85,18 @@ class UserImpactDashboardService
 
     public function recordRead(User $user, Article $article, array $data): array
     {
-        $policy = $this->settings->group('content');
-        $readPercent = min(100, max(0, (int) ($data['read_percent'] ?? 0)));
+        $readPercent = min(100, max(0, (int) ($data['read_percent'] ?? 100)));
         $readingSeconds = max(0, (int) ($data['reading_seconds'] ?? 0));
-        $qualified = $readPercent >= $policy['minimum_scroll_percentage']
-            && $readingSeconds >= $policy['minimum_reading_seconds'];
+        $completedPercent = (int) config('services.impact.completed_read_percent', 80);
+        $completed = $readPercent >= $completedPercent;
+        $points = $completed ? max(1, (int) ceil(max($readPercent, $readingSeconds / 6) / 10)) : 0;
+        $alreadyRead = ArticleRead::query()
+            ->where('user_id', $user->id)
+            ->where('article_id', $article->id)
+            ->where('read_percent', '>=', $completedPercent)
+            ->exists();
 
-        return DB::transaction(function () use ($user, $article, $data, $readPercent, $readingSeconds, $qualified, $policy): array {
-            // Serialize the eligibility check and wallet rebuild, including retries from another tab.
-            User::whereKey($user->id)->lockForUpdate()->firstOrFail();
-            $prior = ArticleRead::where('user_id', $user->id)->where('article_id', $article->id)
-                ->where('counted_for_payout', true)->latest('created_at')->first();
-            $completed = $qualified && (! $prior || $prior->created_at->lte(now()->subHours((int) $policy['one_counted_read_period_hours'])));
-            $points = $completed ? max(1, (int) ceil($readPercent / 10)) : 0;
+        return DB::transaction(function () use ($user, $article, $data, $readPercent, $readingSeconds, $completed, $points, $alreadyRead): array {
             $read = ArticleRead::query()->create([
                 'article_id' => $article->id,
                 'user_id' => $user->id,
@@ -117,13 +115,15 @@ class UserImpactDashboardService
             $article->increment('total_reading_seconds', $readingSeconds);
             $article->increment('total_points_generated', $points);
 
-            if ($completed && ! $prior) {
+            if ($completed && ! $alreadyRead) {
                 $article->increment('total_unique_reads');
             }
 
             $transaction = null;
 
-            if ($completed) {
+            // Only credit the nonprofit once per unique completed read.
+            // Re-reading the same article shouldn't inflate the funding share.
+            if ($completed && ! $alreadyRead) {
                 $transaction = ImpactTransaction::query()->create([
                     'public_id' => (string) Str::uuid(),
                     'user_id' => $user->id,
@@ -149,7 +149,6 @@ class UserImpactDashboardService
                     'reading_seconds' => $read->reading_seconds,
                     'points_earned' => $read->points_earned,
                     'counted_for_payout' => $read->counted_for_payout,
-                    'already_credited' => $qualified && ! $completed,
                 ],
                 'impact_transaction' => $transaction ? [
                     'public_id' => $transaction->public_id,
@@ -164,11 +163,15 @@ class UserImpactDashboardService
     public function articlePayload(Article $article, User $user): array
     {
         $article->loadMissing('organizationProfile');
+        $readPercent = (int) config('services.impact.completed_read_percent', 80);
         $isRead = ArticleRead::query()
             ->where('user_id', $user->id)
             ->where('article_id', $article->id)
-            ->where('counted_for_payout', true)
+            ->where('read_percent', '>=', $readPercent)
             ->exists();
+
+        $metadata = is_array($article->metadata) ? $article->metadata : [];
+        $coverPath = $metadata['cover_image_path'] ?? null;
 
         return [
             'public_id' => $article->public_id,
@@ -185,6 +188,9 @@ class UserImpactDashboardService
             'cover_image_url' => ArticleMedia::coverUrl($article),
             'is_read' => $isRead,
             'cta_label' => $isRead ? 'Read again' : 'Read now',
+            'cover_image_url' => is_string($coverPath) && $coverPath !== ''
+                ? Storage::disk('public')->url($coverPath)
+                : null,
         ];
     }
 
@@ -206,8 +212,8 @@ class UserImpactDashboardService
         $reads = ArticleRead::query()
             ->with('article.organizationProfile')
             ->where('user_id', $user->id)
-            ->where('created_at', '>=', $monthStart)->where('created_at', '<', $nextMonthStart)
-            ->where('counted_for_payout', true)
+            ->whereBetween('created_at', [$monthStart, $nextMonthStart])
+            ->where('read_percent', '>=', (int) config('services.impact.completed_read_percent', 80))
             ->get();
 
         $totalReads = max(1, $reads->count());
@@ -233,17 +239,16 @@ class UserImpactDashboardService
     protected function subscriptionBreakdown(?Subscription $subscription, float $monthlyDonation): array
     {
         $amount = $subscription ? (float) $subscription->amount : 0.0;
-        $split = $this->settings->group('impact_split');
-        $nonprofitShare = $split['nonprofit_percentage'];
-        $operationsShare = $split['operations_percentage'];
-        $growthShare = $split['growth_percentage'];
+        $nonprofitShare = (int) config('services.impact.nonprofit_share_percent', 33);
+        $operationsShare = (int) config('services.impact.operations_share_percent', 33);
+        $growthShare = (int) config('services.impact.growth_share_percent', 34);
 
         return [
             'subscription_amount' => $this->money($amount),
             'currency' => $subscription?->currency ?? config('services.stripe.currency', 'USD'),
             'nonprofits' => [
                 'percent' => $nonprofitShare,
-                'amount' => $this->money($amount * ($nonprofitShare / 100)),
+                'amount' => $this->money($monthlyDonation),
             ],
             'operations' => [
                 'percent' => $operationsShare,
@@ -270,7 +275,6 @@ class UserImpactDashboardService
     {
         $dates = ArticleRead::query()
             ->where('user_id', $user->id)
-            ->where('counted_for_payout', true)
             ->orderByDesc('created_at')
             ->pluck('created_at')
             ->map(fn ($date): string => Carbon::parse($date)->toDateString())
@@ -302,7 +306,7 @@ class UserImpactDashboardService
                 'total_impact_amount' => $this->money((float) ImpactTransaction::query()->where('user_id', $user->id)->sum('amount')),
                 'total_articles_read' => ArticleRead::query()
                     ->where('user_id', $user->id)
-                    ->where('counted_for_payout', true)
+                    ->where('read_percent', '>=', (int) config('services.impact.completed_read_percent', 80))
                     ->count(),
                 'total_points' => ArticleRead::query()->where('user_id', $user->id)->sum('points_earned'),
                 'total_organizations_supported' => ImpactTransaction::query()
