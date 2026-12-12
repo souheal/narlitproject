@@ -12,13 +12,11 @@ class MemberBookmarkController extends Controller
 {
     use ApiResponse;
 
-    public function __construct(protected MemberBookmarkService $service)
-    {
-    }
+    public function __construct(protected MemberBookmarkService $service) {}
 
     public function index(Request $request): JsonResponse
     {
-        return $this->success('Bookmarks retrieved.', $this->service->list($request->user()));
+        return $this->success('Bookmarks retrieved.', $this->service->list($request->user(), $request->integer('before') ?: null));
     }
 
     public function store(Request $request, string $articlePublicId): JsonResponse

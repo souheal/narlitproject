@@ -6,6 +6,7 @@ use App\Exceptions\ApiException;
 use App\Models\Payment;
 use App\Models\Subscription;
 use App\Models\User;
+use App\Services\Billing\SubscriptionService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -247,7 +248,9 @@ class AdminSubscriptionRevenueService
                 ]),
             ])->save();
 
-            $subscription->user?->forceFill(['is_active' => false])->save();
+            if ($subscription->user && ! app(SubscriptionService::class)->userHasActiveSubscription($subscription->user)) {
+                $subscription->user->forceFill(['is_active' => false])->save();
+            }
             $this->log($admin, 'subscription', $subscription->public_id, 'subscription.canceled', $request, [
                 'reason' => $request->input('reason'),
                 'stripe_subscription_id' => $subscription->stripe_subscription_id,
@@ -278,6 +281,7 @@ class AdminSubscriptionRevenueService
         return DB::transaction(function () use ($admin, $payment, $refund, $reason, $request): Payment {
             $payment->forceFill([
                 'status' => 'refunded',
+                'net_amount' => 0,
                 'refunded_at' => now(),
                 'metadata' => array_merge($payment->metadata ?? [], [
                     'admin_refund' => [

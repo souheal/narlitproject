@@ -28,10 +28,6 @@ class RegisterUserRequest extends FormRequest
     {
         $keys = array_column(app(PublicSubscriptionPlanService::class)->enabledPlans(), 'key');
 
-        if ($keys === []) {
-            $keys = ['monthly', 'yearly'];
-        }
-
         return [
             'full_name' => ['required', 'string', 'max:255'],
             'email' => [

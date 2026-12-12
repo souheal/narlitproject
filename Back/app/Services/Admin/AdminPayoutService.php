@@ -27,7 +27,7 @@ class AdminPayoutService
 
         $paidLastPeriod = (float) DB::table('payout_items')
             ->join('payout_batches', 'payout_batches.id', '=', 'payout_items.payout_batch_id')
-            ->where('payout_items.transfer_status', 'succeeded')
+            ->where('payout_items.transfer_status', PayoutItem::COMPLETED)
             ->whereDate('payout_batches.batch_month', $lastMonth)
             ->sum('payout_items.payout_amount');
         $organizationsReady = OrganizationProfile::query()
@@ -52,7 +52,7 @@ class AdminPayoutService
             'organizations_missing_stripe' => $organizationsMissing,
             'current_payout_pool' => $this->money($preview['pool_cents']),
             'pending_payout_amount' => $this->sumItemsByStatuses(['pending']),
-            'completed_payout_amount' => $this->sumItemsByStatuses(['completed']),
+            'completed_payout_amount' => $this->sumItemsByStatuses([PayoutItem::COMPLETED]),
             'failed_payout_amount' => $this->sumItemsByStatuses(['failed']),
             'organizations_awaiting_payout' => PayoutItem::query()
                 ->where('transfer_status', 'pending')
@@ -70,7 +70,7 @@ class AdminPayoutService
         $query = PayoutBatch::query();
 
         if ($request->filled('month')) {
-            $query->whereDate('batch_month', Carbon::createFromFormat('Y-m', (string) $request->query('month'))->startOfMonth());
+            $query->whereDate('batch_month', Carbon::createFromFormat('!Y-m', (string) $request->query('month'))->startOfMonth());
         }
 
         if ($request->filled('status')) {
@@ -115,26 +115,39 @@ class AdminPayoutService
 
     public function generate(User $admin, string $month, bool $preview, Request $request): array
     {
-        $batchMonth = Carbon::createFromFormat('Y-m', $month)->startOfMonth();
-        $calculation = $this->calculate($batchMonth);
+        $batchMonth = Carbon::createFromFormat('!Y-m', $month)->startOfMonth();
 
         if ($preview) {
             return [
                 'preview' => true,
-                'calculation' => $calculation,
+                'calculation' => $this->calculate($batchMonth),
             ];
         }
 
-        return DB::transaction(function () use ($admin, $batchMonth, $calculation, $request): array {
+        return DB::transaction(function () use ($admin, $batchMonth, $request): array {
+            if (DB::getDriverName() === 'pgsql') {
+                DB::statement('LOCK TABLE payout_batches IN SHARE ROW EXCLUSIVE MODE');
+            }
             if (PayoutBatch::query()->whereDate('batch_month', $batchMonth)->lockForUpdate()->exists()) {
                 throw new ApiException('A payout batch already exists for this month.', 409);
             }
 
+            if ($batchMonth->gte(now()->startOfMonth())) {
+                throw new ApiException('Preview this period until the month has closed.', 422);
+            }
+            $previous = PayoutBatch::query()->where('status', '!=', 'canceled')->latest('batch_month')->lockForUpdate()->first();
+            if ($previous && ($previous->status !== PayoutItem::COMPLETED || $previous->batch_month->gte($batchMonth))) {
+                throw new ApiException('Complete the preceding payout batch first. Generate months in order.', 409);
+            }
+            if (DB::table('billing_reviews')->whereIn('event_type', ['invoice.paid', 'invoice.payment_succeeded', 'charge.refunded'])->exists()) {
+                throw new ApiException('Resolve outstanding invoice reviews before generating a batch.', 409);
+            }
+            $calculation = $this->calculate($batchMonth);
             $batch = PayoutBatch::query()->create([
                 'public_id' => (string) Str::uuid(),
                 'batch_month' => $batchMonth->toDateString(),
                 'total_pool' => $this->money($calculation['pool_cents']),
-                'total_distributed' => $this->money($calculation['distributed_cents']),
+                'total_distributed' => '0.00',
                 'total_organizations' => count($calculation['items']),
                 'status' => 'pending',
                 'metadata' => [
@@ -153,7 +166,7 @@ class AdminPayoutService
                     'payout_amount' => $item['payout_amount'],
                     'total_reads' => $item['total_reads'],
                     'total_points' => $item['total_points'],
-                    'transfer_status' => 'pending',
+                    'transfer_status' => $item['transfer_status'],
                     'metadata' => [
                         'engagement_share' => $item['engagement_share'],
                         'calculation' => $item,
@@ -186,6 +199,17 @@ class AdminPayoutService
         }
 
         DB::transaction(function () use ($admin, $batch, $request): void {
+            $batch = PayoutBatch::query()->lockForUpdate()->findOrFail($batch->id);
+            if (! in_array($batch->status, ['pending', 'failed'], true)) {
+                throw new ApiException('This batch is no longer available to execute.', 409);
+            }
+            if (isset($batch->metadata['inputs']['currency']) && $batch->metadata['inputs']['currency'] !== strtoupper(config('services.stripe.currency', 'USD'))) {
+                throw new ApiException('The payout currency changed. Reconcile this batch before processing.', 409);
+            }
+            if (now()->lt($batch->metadata['inputs']['eligible_on'] ?? $batch->batch_month)) {
+                throw new ApiException('The configured payout date has not arrived.', 422);
+            }
+            $batch->items()->where('transfer_status', 'failed')->update(['transfer_status' => 'pending']);
             $batch->forceFill(['status' => 'processing'])->save();
             $this->log($admin, 'payout_batch', $batch->public_id, 'payout_batch.execution_queued', $request);
         }, 3);
@@ -208,6 +232,10 @@ class AdminPayoutService
         }
 
         DB::transaction(function () use ($admin, $item, $request): void {
+            $batch = PayoutBatch::query()->lockForUpdate()->findOrFail($item->payout_batch_id);
+            if ($batch->status !== 'failed' || $item->refresh()->transfer_status !== 'failed') {
+                throw new ApiException('This item is no longer available to retry.', 409);
+            }
             $item->forceFill([
                 'transfer_status' => 'pending',
                 'metadata' => array_merge($item->metadata ?? [], [
@@ -237,11 +265,16 @@ class AdminPayoutService
             throw new ApiException('Only unprocessed payout batches can be canceled.', 422);
         }
 
-        if ($batch->items->contains(fn (PayoutItem $item): bool => $item->transfer_status === 'completed' || $item->stripe_transfer_id !== null)) {
+        if ($batch->items->contains(fn (PayoutItem $item): bool => $item->transfer_status === PayoutItem::COMPLETED || $item->stripe_transfer_id !== null)) {
             throw new ApiException('This payout batch has transfer records and cannot be canceled.', 422);
         }
 
         return DB::transaction(function () use ($admin, $batch, $request): PayoutBatch {
+            $batch = PayoutBatch::query()->lockForUpdate()->findOrFail($batch->id);
+            if (! in_array($batch->status, ['pending', 'failed'], true)
+                || $batch->items()->whereNotNull('stripe_transfer_id')->exists()) {
+                throw new ApiException('This batch can no longer be canceled.', 409);
+            }
             $batch->items()->update([
                 'transfer_status' => 'canceled',
                 'updated_at' => now(),
@@ -265,7 +298,7 @@ class AdminPayoutService
     {
         $batch = PayoutBatch::query()->with('items.organizationProfile')->find($batchId);
 
-        if ($batch === null || $batch->status === 'canceled') {
+        if ($batch === null || $batch->status !== 'processing') {
             return;
         }
 
@@ -278,12 +311,12 @@ class AdminPayoutService
         $batch->refresh()->load('items');
         $failed = $batch->items->where('transfer_status', 'failed')->count();
         $pending = $batch->items->where('transfer_status', 'pending')->count();
-        $completed = $batch->items->where('transfer_status', 'completed')->count();
+        $completed = $batch->items->where('transfer_status', PayoutItem::COMPLETED)->count();
 
         $batch->forceFill([
-            'status' => $failed > 0 ? 'failed' : ($pending > 0 ? 'processing' : 'completed'),
+            'status' => $failed > 0 ? 'failed' : ($pending > 0 ? 'processing' : PayoutItem::COMPLETED),
             'processed_at' => $pending === 0 ? now() : null,
-            'total_distributed' => $this->money($batch->items->where('transfer_status', 'completed')->sum(fn (PayoutItem $item): int => $this->decimalToCents((string) $item->payout_amount))),
+            'total_distributed' => $this->money($batch->items->where('transfer_status', PayoutItem::COMPLETED)->sum(fn (PayoutItem $item): int => $this->decimalToCents((string) $item->payout_amount))),
             'metadata' => array_merge($batch->metadata ?? [], [
                 'execution_summary' => [
                     'completed' => $completed,
@@ -304,14 +337,14 @@ class AdminPayoutService
         }
 
         if ($item->stripe_transfer_id !== null) {
-            $item->forceFill(['transfer_status' => 'completed', 'transferred_at' => $item->transferred_at ?? now()])->save();
+            $item->forceFill(['transfer_status' => PayoutItem::COMPLETED, 'transferred_at' => $item->transferred_at ?? now()])->save();
 
             return;
         }
 
         $organization = $item->organizationProfile;
 
-        if ($organization?->stripe_connect_account_id === null || ! $organization->payouts_enabled) {
+        if ($organization?->verification_status !== 'approved' || $organization?->stripe_connect_account_id === null || ! $organization->payouts_enabled) {
             $this->failItem($item, 'Organization is missing Stripe Connect payout setup.');
 
             return;
@@ -340,7 +373,7 @@ class AdminPayoutService
 
             $item->forceFill([
                 'stripe_transfer_id' => (string) $transfer->id,
-                'transfer_status' => 'completed',
+                'transfer_status' => PayoutItem::COMPLETED,
                 'transferred_at' => now(),
                 'metadata' => array_merge($item->metadata ?? [], [
                     'stripe_transfer_status' => (string) ($transfer->status ?? 'paid'),
@@ -366,20 +399,51 @@ class AdminPayoutService
     protected function calculate(Carbon $batchMonth): array
     {
         $start = $batchMonth->copy()->startOfMonth();
-        $end = $batchMonth->copy()->endOfMonth();
-        $nonprofitShare = (int) config('services.impact.nonprofit_share_percent', 33);
-        $netRevenueCents = $this->decimalToCents((string) DB::table('payments')
-            ->where('status', 'paid')
-            ->whereBetween('paid_at', [$start, $end])
-            ->sum('net_amount'));
-        $poolCents = intdiv($netRevenueCents * $nonprofitShare, 100);
+        $end = $start->copy()->addMonth();
+        $settings = app(PlatformSettingsService::class);
+        $split = $settings->group('impact_split');
+        $rules = $settings->group('payout');
+        $minimum = $this->decimalToCents((string) $rules['minimum_payout_amount']);
+        $eligible = $end->copy()->day(min($end->daysInMonth, (int) $rules['payout_day_of_month']));
+        $nonprofitShare = (int) $split['nonprofit_percentage'];
+        $previous = PayoutBatch::query()->whereDate('batch_month', '<', $start)->where('status', '!=', 'canceled')
+            ->latest('batch_month')->first();
+        $held = $previous ? $previous->items()->with('organizationProfile')->where('transfer_status', 'on_hold')
+            ->get()->keyBy('organization_profile_id') : collect();
+        $monthExpression = match (DB::getDriverName()) {
+            'pgsql' => "to_char(paid_at AT TIME ZONE 'UTC', 'YYYY-MM')",
+            'sqlite' => "strftime('%Y-%m', paid_at)",
+            default => "DATE_FORMAT(paid_at, '%Y-%m')",
+        };
+        $totals = DB::table('payments')->where('status', 'paid')
+            ->where('paid_at', '<', $end)->where('currency', strtoupper(config('services.stripe.currency', 'USD')))
+            ->selectRaw("{$monthExpression} as period, SUM(net_amount) as net")
+            ->groupByRaw($monthExpression)->pluck('net', 'period');
+        $netRevenueCents = $this->decimalToCents((string) $totals->get($start->format('Y-m'), 0));
+
+        // Reconcile late payments and refunds using each closed month's original split.
+        $adjustment = 0;
+        foreach (PayoutBatch::query()->whereDate('batch_month', '<', $start)->where('status', PayoutItem::COMPLETED)->get() as $prior) {
+            $inputs = $prior->metadata['inputs'] ?? [];
+            if (! isset($inputs['base_pool_cents'])) {
+                continue;
+            }
+            $net = $this->decimalToCents((string) $totals->get($prior->batch_month->format('Y-m'), 0));
+            $adjustment += intdiv($net * $inputs['nonprofit_share_percent'], 100) - $inputs['base_pool_cents']
+                - $inputs['applied_adjustment_cents'];
+        }
+        $base = intdiv($netRevenueCents * $nonprofitShare, 100);
+        $unassigned = (int) ($previous?->metadata['inputs']['unassigned_cents'] ?? 0);
+        $applied = max(-($base + $unassigned), $adjustment);
+        $poolCents = $base + $unassigned + $applied;
 
         $rows = DB::table('article_reads')
             ->join('articles', 'articles.id', '=', 'article_reads.article_id')
             ->join('organization_profiles', 'organization_profiles.id', '=', 'articles.organization_profile_id')
             ->where('article_reads.counted_for_payout', true)
-            ->whereBetween('article_reads.created_at', [$start, $end])
+            ->where('article_reads.created_at', '>=', $start)->where('article_reads.created_at', '<', $end)
             ->where('organization_profiles.verification_status', 'approved')
+            ->orderByDesc('total_points')->orderBy('organization_profiles.id')
             ->groupBy('organization_profiles.id', 'organization_profiles.public_id', 'organization_profiles.organization_name')
             ->selectRaw('organization_profiles.id as organization_profile_id, organization_profiles.public_id, organization_profiles.organization_name, COUNT(article_reads.id) as total_reads, SUM(article_reads.points_earned) as total_points')
             ->get();
@@ -398,6 +462,16 @@ class AdminPayoutService
             ];
         });
 
+        foreach ($held as $id => $prior) {
+            if (! $scores->contains('organization_profile_id', $id)) {
+                $scores->push([
+                    'organization_profile_id' => $id,
+                    'organization_public_id' => $prior->organizationProfile->public_id,
+                    'organization_name' => $prior->organizationProfile->organization_name,
+                    'total_reads' => 0, 'total_points' => 0, 'score_cents' => 0,
+                ]);
+            }
+        }
         $totalScore = max(0, (int) $scores->sum('score_cents'));
         $allocated = 0;
         $items = [];
@@ -413,26 +487,56 @@ class AdminPayoutService
             ]);
         }
 
-        if ($items !== [] && $poolCents > $allocated) {
+        if ($totalScore > 0 && $poolCents > $allocated) {
             $items[0]['payout_cents'] += $poolCents - $allocated;
             $items[0]['payout_amount'] = $this->money($items[0]['payout_cents']);
             $allocated = $poolCents;
         }
 
+        $heldTotal = 0;
+        $carry = 0;
+        foreach ($items as &$item) {
+            $prior = $held->get($item['organization_profile_id']);
+            $broughtForward = $this->decimalToCents((string) ($prior?->payout_amount ?? 0));
+            $carry += $broughtForward;
+            $item['carried_in'] = $this->money($broughtForward);
+            $item['payout_cents'] += $broughtForward;
+            $item['payout_amount'] = $this->money($item['payout_cents']);
+            $item['transfer_status'] = $item['payout_cents'] >= max(1, $minimum) ? 'pending' : 'on_hold';
+            if ($item['transfer_status'] === 'on_hold') {
+                $heldTotal += $item['payout_cents'];
+            }
+        }
+        unset($item);
+
         return [
             'batch_month' => $start->toDateString(),
-            'pool_cents' => $poolCents,
-            'pool_amount' => $this->money($poolCents),
-            'distributed_cents' => $allocated,
-            'distributed_amount' => $this->money($allocated),
+            'pool_cents' => $poolCents + $carry,
+            'pool_amount' => $this->money($poolCents + $carry),
+            'allocated_amount' => $this->money($allocated + $carry),
+            'held_amount' => $this->money($heldTotal),
+            'payable_amount' => $this->money($allocated + $carry - $heldTotal),
+            'distributed_cents' => 0,
+            'distributed_amount' => '0.00',
             'items' => $items,
             'inputs' => [
+                'policy_version' => 1,
+                'currency' => strtoupper(config('services.stripe.currency', 'USD')),
+                'payable_amount' => $this->money($allocated + $carry - $heldTotal),
+                'held_amount' => $this->money($heldTotal),
+                'impact_split' => $split,
+                'payout' => $rules,
+                'base_pool_cents' => $base,
+                'applied_adjustment_cents' => $applied,
+                'unassigned_cents' => $poolCents - $allocated,
+                'carried_in' => $this->money($carry),
+                'eligible_on' => $eligible->toDateString(),
                 'net_collected_subscription_revenue' => $this->money($netRevenueCents),
                 'nonprofit_share_percent' => $nonprofitShare,
                 'valid_counted_reads' => (int) $rows->sum('total_reads'),
                 'total_engagement_score' => $totalScore,
             ],
-            'formula' => 'pool = paid subscription net revenue for month * nonprofit_share_percent; organization score = max(total_points, total_counted_reads); payout = pool * organization_score / total_score, rounded down to cents with remainder assigned to the first ranked organization.',
+            'formula' => 'Apply the configured share to net receipts, reconcile prior months and add unassigned funds. Weight by qualifying points or reads, whichever is greater. Give rounding cents to the highest ranked organization, then add held balances and apply the payout minimum.',
         ];
     }
 

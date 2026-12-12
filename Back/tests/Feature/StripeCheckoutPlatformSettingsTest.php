@@ -38,6 +38,7 @@ class StripeCheckoutPlatformSettingsTest extends TestCase
 
         $this->postJson('/api/v1/billing/checkout', [
             'email' => $user->email,
+            'password' => 'Password123!',
             'subscription_plan' => 'monthly',
         ])
             ->assertOk()
@@ -59,6 +60,7 @@ class StripeCheckoutPlatformSettingsTest extends TestCase
 
         $this->postJson('/api/v1/billing/checkout', [
             'email' => $user->email,
+            'password' => 'Password123!',
             'subscription_plan' => 'monthly',
         ])
             ->assertStatus(422)
@@ -72,10 +74,11 @@ class StripeCheckoutPlatformSettingsTest extends TestCase
 
         $this->postJson('/api/v1/billing/checkout', [
             'email' => $user->email,
+            'password' => 'Password123!',
             'subscription_plan' => 'yearly',
         ])
             ->assertStatus(422)
-            ->assertJsonPath('message', 'The selected subscription plan is unavailable.');
+            ->assertJsonValidationErrors('subscription_plan');
     }
 
     public function test_missing_or_invalid_stripe_price_id_is_rejected(): void
@@ -85,6 +88,7 @@ class StripeCheckoutPlatformSettingsTest extends TestCase
 
         $this->postJson('/api/v1/billing/checkout', [
             'email' => $user->email,
+            'password' => 'Password123!',
             'subscription_plan' => 'monthly',
         ])
             ->assertStatus(422)
@@ -96,6 +100,7 @@ class StripeCheckoutPlatformSettingsTest extends TestCase
 
         $this->postJson('/api/v1/billing/checkout', [
             'email' => $user->email,
+            'password' => 'Password123!',
             'subscription_plan' => 'monthly',
         ])
             ->assertStatus(422)
@@ -111,6 +116,7 @@ class StripeCheckoutPlatformSettingsTest extends TestCase
         $this->storePlans([$this->plan('monthly', 'price_old_monthly', true)]);
         $this->postJson('/api/v1/billing/checkout', [
             'email' => $user->email,
+            'password' => 'Password123!',
             'subscription_plan' => 'monthly',
         ])->assertOk();
         $this->assertSame('price_old_monthly', $fake->payload['line_items'][0]['price']);
@@ -122,6 +128,7 @@ class StripeCheckoutPlatformSettingsTest extends TestCase
 
         $this->postJson('/api/v1/billing/checkout', [
             'email' => $user->email,
+            'password' => 'Password123!',
             'subscription_plan' => 'monthly',
         ])->assertOk();
         $this->assertSame('price_new_monthly', $fake->payload['line_items'][0]['price']);
@@ -136,6 +143,7 @@ class StripeCheckoutPlatformSettingsTest extends TestCase
 
         $this->postJson('/api/v1/billing/checkout', [
             'email' => $user->email,
+            'password' => 'Password123!',
             'subscription_plan' => 'monthly',
         ])->assertOk();
 
@@ -152,6 +160,7 @@ class StripeCheckoutPlatformSettingsTest extends TestCase
 
         $this->postJson('/api/v1/billing/checkout', [
             'email' => $user->email,
+            'password' => 'Password123!',
             'subscription_plan' => 'monthly',
         ])
             ->assertStatus(502)
@@ -167,6 +176,7 @@ class StripeCheckoutPlatformSettingsTest extends TestCase
 
         $this->postJson('/api/v1/billing/checkout', [
             'email' => $user->email,
+            'password' => 'Password123!',
             'subscription_plan' => 'monthly',
         ])->assertOk();
 
