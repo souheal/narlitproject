@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\Admin\AdminDashboardController;
 use App\Http\Controllers\Api\Admin\AdminPayoutController;
 use App\Http\Controllers\Api\Admin\AdminPlatformSettingsController;
 use App\Http\Controllers\Api\Admin\AdminSubscriptionRevenueController;
+use App\Http\Controllers\Api\Admin\AdminSupportController;
 use App\Http\Controllers\Api\Admin\AdminUserController;
 use App\Http\Controllers\Api\Admin\OrganizationReviewController;
 use App\Http\Controllers\Api\Auth\ForgotPasswordController;
@@ -79,6 +80,7 @@ Route::prefix('v1')->group(function () {
         });
     });
 
+    Route::post('/billing/checkout/status', [StripeCheckoutController::class, 'status'])->middleware('throttle:30,1');
     Route::post('/billing/checkout', [StripeCheckoutController::class, 'store'])->middleware('throttle:billing.checkout');
     Route::post('/stripe/webhook', [StripeWebhookController::class, 'handle'])->middleware('throttle:billing.webhook');
     Route::post('/contact', [ContactController::class, 'store']);
@@ -127,8 +129,8 @@ Route::prefix('v1')->group(function () {
         Route::get('/reading-history', [MemberHistoryController::class, 'index']);
         Route::get('/explore', [MemberExploreController::class, 'index']);
 
-        Route::post('/account/export', [MemberAccountController::class, 'export']);
-        Route::get('/account/export', [MemberAccountController::class, 'export']);
+        Route::post('/account/export', [MemberAccountController::class, 'download']);
+        Route::get('/account/export', [MemberAccountController::class, 'download']);
         Route::get('/account/download', [MemberAccountController::class, 'download']);
         Route::patch('/account', [MemberAccountController::class, 'update']);
         Route::post('/account', [MemberAccountController::class, 'update']);
@@ -150,6 +152,8 @@ Route::prefix('v1')->group(function () {
     });
 
     Route::middleware(['auth:sanctum', 'narlit.admin'])->prefix('admin')->group(function () {
+        Route::get('/support', [AdminSupportController::class, 'index']);
+        Route::patch('/support/{publicId}', [AdminSupportController::class, 'update']);
         Route::get('/dashboard', [AdminDashboardController::class, 'show']);
         Route::get('/overview', [AdminDashboardController::class, 'overview']);
         Route::get('/analytics', [AdminAnalyticsController::class, 'combined']);

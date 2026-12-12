@@ -12,7 +12,6 @@ class MemberExploreService
 {
     public function index(User $user): array
     {
-        $completedPercent = (int) config('services.impact.completed_read_percent', 80);
 
         $recentArticles = Article::query()
             ->with('organizationProfile')
@@ -37,7 +36,7 @@ class MemberExploreService
             ->limit(8)
             ->get();
 
-        $forYou = $this->forYou($user, $completedPercent);
+        $forYou = $this->forYou($user);
         $newThisWeek = Article::query()
             ->with('organizationProfile')
             ->where('status', 'published')
@@ -67,11 +66,11 @@ class MemberExploreService
             ->values()
             ->all();
 
-        $byCategory = collect($categories)->map(function (array $item) use ($recentArticles, $user, $completedPercent): array {
+        $byCategory = collect($categories)->map(function (array $item) use ($recentArticles, $user): array {
             $items = $recentArticles
                 ->filter(fn (Article $a): bool => (string) $a->category === (string) $item['name'])
                 ->take(6)
-                ->map(fn (Article $a): array => $this->article($a, $user, $completedPercent))
+                ->map(fn (Article $a): array => $this->article($a, $user))
                 ->values()
                 ->all();
 
@@ -84,14 +83,14 @@ class MemberExploreService
 
         return [
             'explore' => [
-                'featured' => $featured->map(fn (Article $a): array => $this->article($a, $user, $completedPercent))->values()->all(),
-                'trending' => $trending->map(fn (Article $a): array => $this->article($a, $user, $completedPercent))->values()->all(),
+                'featured' => $featured->map(fn (Article $a): array => $this->article($a, $user))->values()->all(),
+                'trending' => $trending->map(fn (Article $a): array => $this->article($a, $user))->values()->all(),
                 'for_you' => $forYou,
                 'by_category' => $byCategory,
-                'new_this_week' => $newThisWeek->map(fn (Article $a): array => $this->article($a, $user, $completedPercent))->values()->all(),
+                'new_this_week' => $newThisWeek->map(fn (Article $a): array => $this->article($a, $user))->values()->all(),
             ],
             'categories' => $categories,
-            'trending' => $trending->map(fn (Article $a): array => $this->article($a, $user, $completedPercent))->values()->all(),
+            'trending' => $trending->map(fn (Article $a): array => $this->article($a, $user))->values()->all(),
             'for_you' => $forYou,
             'new_organizations' => $newOrganizations->map(fn (OrganizationProfile $o): array => [
                 'public_id' => $o->public_id,
@@ -102,7 +101,7 @@ class MemberExploreService
         ];
     }
 
-    protected function forYou(User $user, int $completedPercent): array
+    protected function forYou(User $user): array
     {
         $readIds = ArticleRead::query()
             ->where('user_id', $user->id)
@@ -118,15 +117,15 @@ class MemberExploreService
             ->limit(8)
             ->get();
 
-        return $articles->map(fn (Article $a): array => $this->article($a, $user, $completedPercent))->values()->all();
+        return $articles->map(fn (Article $a): array => $this->article($a, $user))->values()->all();
     }
 
-    protected function article(Article $article, User $user, int $completedPercent): array
+    protected function article(Article $article, User $user): array
     {
         $isRead = ArticleRead::query()
             ->where('user_id', $user->id)
             ->where('article_id', $article->id)
-            ->where('read_percent', '>=', $completedPercent)
+            ->where('counted_for_payout', true)
             ->exists();
 
         return [

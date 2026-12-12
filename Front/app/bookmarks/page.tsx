@@ -31,12 +31,19 @@ export default function BookmarksPage() {
   const [error, setError] = useState("");
   const [isPending, startTransition] = useTransition();
 
-  async function load() {
+  const [cursor, setCursor] = useState<number | null>(null);
+
+  async function load(before?: number) {
     setLoading(true);
+    setError("");
     try {
-      const res = await apiFetch("/member/bookmarks");
+      const res = await apiFetch("/member/bookmarks" + (before ? "?before="+before : ""));
       const data = await res.json();
-      if (res.ok) setBookmarks(data.data?.bookmarks?.data ?? data.data?.bookmarks ?? []);
+      if (res.ok) {
+        const page = data.data.bookmarks;
+        setBookmarks(old => before ? [...old, ...page] : page);
+        setCursor(data.data.next_cursor ?? null);
+      }
       else setError(data?.message ?? "Failed to load bookmarks.");
     } catch { setError("Failed to load bookmarks."); }
     setLoading(false);
@@ -57,9 +64,10 @@ export default function BookmarksPage() {
   function removeBookmark(b: Bookmark) {
     startTransition(async () => {
       try {
-        await apiFetch(`/member/bookmarks/${b.article.public_id}`, { method: "DELETE" });
+        const response = await apiFetch(`/member/bookmarks/${b.article.public_id}`, { method: "DELETE" });
+        if (!response.ok) throw new Error();
         setBookmarks((prev) => prev.filter((x) => x.public_id !== b.public_id));
-      } catch { /* ignore */ }
+      } catch { setError("Could not remove bookmark. Please try again."); }
     });
   }
 
@@ -83,7 +91,7 @@ export default function BookmarksPage() {
 
           {error && <p className="narlit-feedback narlit-feedback-error">{error}</p>}
 
-          {loading && (
+          {loading && bookmarks.length === 0 && (
             <div className="hm-articles" aria-busy="true" aria-label="Loading bookmarks">
               {Array.from({ length: 4 }).map((_, i) => (
                 <article key={i} className="hm-article-card">
@@ -112,7 +120,7 @@ export default function BookmarksPage() {
           )}
 
           <div className="hm-articles">
-            {!loading && bookmarks.map((b) => (
+            {bookmarks.map((b) => (
               <article key={b.public_id} className={`hm-article-card${b.article.is_read ? " hm-article-read" : ""}`}>
                 <div className="hm-article-top">
                   <span className="hm-article-org">{b.article.organization.name ?? "NarLit"}</span>
@@ -143,6 +151,7 @@ export default function BookmarksPage() {
               </article>
             ))}
           </div>
+          {cursor && <button type="button" className="hm-pager-btn" disabled={loading} onClick={() => load(cursor)}>More bookmarks</button>}
         </section>
       </main>
     </div>

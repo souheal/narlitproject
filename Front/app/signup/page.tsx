@@ -1,28 +1,19 @@
 "use client";
 
-import { FormEvent, useEffect, useState, useTransition } from "react";
+import { FormEvent, useEffect, useState, useTransition, useRef } from "react";
 
 type Step = "register" | "verify" | "payment" | "complete";
 
-interface PublicPlan {
-  key: string;
-  name: string;
-  billing_interval: string;
-  display_price: string;
-  stripe_price_id: string | null;
-}
+import { apiBase as API_BASE_URL, getPlans, savings, type PublicPlan } from "@/lib/plans";
 
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8000/api/v1";
-
+const checkoutKey = "narlit.checkout";
 const initialForm = {
   full_name: "",
-  username: "",
   email: "",
   phone: "",
   password: "",
   password_confirmation: "",
-  subscription_plan: "monthly",
+  subscription_plan: "",
 };
 
 function intervalLabel(interval: string): string {
@@ -51,28 +42,51 @@ export default function SignupPage() {
   const [errorMessage, setErrorMessage] = useState("");
   const [isPending, startTransition] = useTransition();
 
+  const [retry, setRetry] = useState(0);
+  const [checkoutToken, setCheckoutToken] = useState("");
+  const [returning, setReturning] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
+  const previousStep = useRef(step);
   useEffect(() => {
-    (async () => {
-      try {
-        const res = await fetch(`${API_BASE_URL}/subscription/plans`, {
-          headers: { Accept: "application/json" },
-        });
-        const data = await res.json();
-        if (res.ok) {
-          const list: PublicPlan[] = data.data?.plans ?? [];
-          setPlans(list);
-          if (list.length > 0 && !list.some((p) => p.key === form.subscription_plan)) {
-            setForm((f) => ({ ...f, subscription_plan: list[0].key }));
-          }
+    if (previousStep.current !== step) {
+      previousStep.current = step;
+      card.current?.querySelector<HTMLElement>("form input, .su-form button")?.focus();
+    }
+  }, [step]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams(location.search);
+    const resume = params.get("resume") === "1";
+    getPlans(AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])).catch(() => []).then(list => {
+      if (controller.signal.aborted) return;
+      setPlans(list);
+      setPlansLoading(false);
+      let saved: { email: string; token: string; expires: number; verified: string; plan: string } | null = null;
+      try { if (resume) saved = JSON.parse(sessionStorage.getItem(checkoutKey) || "null"); } catch { /* storage unavailable */ }
+      const requested = saved?.plan || params.get("plan");
+      const selected = list.find(p => p.key === requested) || (!requested ? list[0] : undefined);
+      setForm(f => ({ ...f, email: saved?.email || f.email, subscription_plan: selected?.key || "" }));
+      if (requested && !selected && list.length) setErrorMessage("That plan is unavailable. Please choose another.");
+      if (resume) {
+        setReturning(true);
+        if (saved?.token && saved.expires > Date.now() && selected) {
+          setCheckoutToken(saved.token);
+          setEmailVerifiedAt(saved.verified);
+          setStep("payment");
         }
-      } catch {
-        /* fall back to any keys chosen */
-      } finally {
-        setPlansLoading(false);
       }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    });
+    return () => controller.abort();
+  }, [retry]);
+
+  function saveCheckout(token: string, verified: string) {
+    try {
+      sessionStorage.setItem(checkoutKey, JSON.stringify({
+        token, email: form.email, verified, plan: form.subscription_plan, expires: Date.now() + 110 * 60000,
+      }));
+    } catch { /* The password-based resume form remains available. */ }
+  }
 
   const selectedPlan = plans.find((p) => p.key === form.subscription_plan);
 
@@ -87,6 +101,8 @@ export default function SignupPage() {
 
   async function handleRegister(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!selectedPlan) return;
+    if (returning) { void handlePayment(); return; }
     reset();
     startTransition(async () => {
       try {
@@ -121,6 +137,9 @@ export default function SignupPage() {
         if (!res.ok) throw new Error(readError(data));
         setStatusMessage(data.message);
         setEmailVerifiedAt(data.data.user.email_verified_at);
+        setCheckoutToken(data.data.checkout_token);
+        saveCheckout(data.data.checkout_token, data.data.user.email_verified_at);
+        setForm(f => ({ ...f, password: "", password_confirmation: "" }));
         setStep("payment");
       } catch (err) {
         setErrorMessage(err instanceof Error ? err.message : "Something went wrong.");
@@ -129,21 +148,43 @@ export default function SignupPage() {
   }
 
   async function handlePayment() {
+    if (!selectedPlan) return;
     reset();
     startTransition(async () => {
       try {
+        const current = await getPlans();
+        const match = current.find(p => p.key === selectedPlan.key);
+        if (!match || Number(match.display_price) !== Number(selectedPlan.display_price) || match.billing_interval !== selectedPlan.billing_interval) {
+          setPlans(current);
+          if (!match) {
+            setStep("register");
+            setReturning(true);
+            setCheckoutToken("");
+            setForm(f => ({ ...f, subscription_plan: "" }));
+          }
+          throw new Error("The available plans changed. Review your selection before continuing.");
+        }
         const res = await fetch(`${API_BASE_URL}/billing/checkout`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify({ email: form.email, subscription_plan: form.subscription_plan }),
+          body: JSON.stringify({
+            email: form.email,
+            subscription_plan: form.subscription_plan,
+            expected_price: selectedPlan.display_price,
+            checkout_token: checkoutToken || undefined,
+            password: checkoutToken ? undefined : form.password,
+          }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(readError(data));
         setStatusMessage(data.message);
         if (data.data.checkout_url) {
+          if (!checkoutToken) saveCheckout("", "");
           window.location.href = data.data.checkout_url;
           return;
         }
+        if (!data.data.is_active) throw new Error("Payment is still pending.");
+        sessionStorage.removeItem(checkoutKey);
         setStep("complete");
         setTimeout(() => { window.location.href = "/login"; }, 2000);
       } catch (err) {
@@ -185,7 +226,7 @@ export default function SignupPage() {
       <div className="narlit-backdrop narlit-backdrop-one" suppressHydrationWarning />
       <div className="narlit-backdrop narlit-backdrop-two" suppressHydrationWarning />
 
-      <div className="su-card" suppressHydrationWarning>
+      <div ref={card} className="su-card" suppressHydrationWarning>
         {/* Brand */}
         <div className="su-brand" suppressHydrationWarning>
           <img src="/logo.png" alt="NarLit" className="su-logo" />
@@ -194,7 +235,7 @@ export default function SignupPage() {
               <span style={{ color: "var(--orange)" }}>NAR</span>
               <span style={{ color: "var(--teal)" }}>LIT</span>
             </h1>
-            <p className="narlit-eyebrow" style={{ marginTop: 4 }}>Create account</p>
+            <p className="narlit-eyebrow" style={{ marginTop: 4 }}>{returning ? "Resume checkout" : "Create account"}</p>
           </div>
         </div>
 
@@ -223,32 +264,31 @@ export default function SignupPage() {
 
         {/* Feedback */}
         {statusMessage && <p className="narlit-feedback narlit-feedback-success">{statusMessage}</p>}
-        {errorMessage && <p className="narlit-feedback narlit-feedback-error">{errorMessage}</p>}
+        {errorMessage && <p role="alert" className="narlit-feedback narlit-feedback-error">{errorMessage}</p>}
 
         {/* Step: Register */}
         {step === "register" && (
           <form className="su-form" onSubmit={handleRegister}>
             <div className="su-grid" suppressHydrationWarning>
-              <Field label="Full name" value={form.full_name} onChange={field("full_name")} required />
-              <Field label="Username" value={form.username} onChange={field("username")} required />
+              {!returning && <Field label="Full name" value={form.full_name} onChange={field("full_name")} required />}
               <Field label="Email" type="email" value={form.email} onChange={field("email")} required />
-              <Field label="Phone" value={form.phone} onChange={field("phone")} required />
+              {!returning && <Field label="Phone" value={form.phone} onChange={field("phone")} required />}
               <Field label="Password" type="password" value={form.password} onChange={field("password")} required />
-              <Field label="Confirm password" type="password" value={form.password_confirmation} onChange={field("password_confirmation")} required />
+              {!returning && <Field label="Confirm password" type="password" value={form.password_confirmation} onChange={field("password_confirmation")} required />}
             </div>
 
             <div className="su-plans" suppressHydrationWarning>
               {plansLoading ? (
                 <p style={{ color: "var(--muted)", fontSize: "0.85rem" }}>Loading plans…</p>
               ) : plans.length === 0 ? (
-                <p style={{ color: "var(--muted)", fontSize: "0.85rem" }}>No subscription plans are currently available.</p>
+                <p style={{ color: "var(--muted)", fontSize: "0.85rem" }}>Plans are unavailable. <button type="button" className="hm-pager-btn" onClick={() => { setPlansLoading(true); setRetry(n => n + 1); }}>Try again</button></p>
               ) : (
                 plans.map((plan) => (
                   <PlanOption
                     key={plan.key}
                     title={plan.name}
                     price={formatPlanPrice(plan)}
-                    note={plan.billing_interval.toLowerCase().includes("year") ? "Best value" : undefined}
+                    note={savings(plan, plans)}
                     active={form.subscription_plan === plan.key}
                     onClick={() => field("subscription_plan")(plan.key)}
                   />
@@ -256,11 +296,12 @@ export default function SignupPage() {
               )}
             </div>
 
-            <button className="narlit-button narlit-button-primary" disabled={isPending}>
-              {isPending ? "Creating account…" : "Continue"}
+            <button className="narlit-button narlit-button-primary" disabled={isPending || plansLoading || !selectedPlan}>
+              {isPending ? "Please wait…" : returning ? "Open Stripe checkout" : "Continue"}
             </button>
 
             <p className="su-footer">
+              <a className="su-link" href={returning ? "/signup" : "/signup?resume=1"}>{returning ? "Create a new account" : "Resume checkout or resubscribe"}</a><br />
               Already have an account? <a href="/login" className="su-link">Sign in</a>
             </p>
           </form>
@@ -305,12 +346,13 @@ export default function SignupPage() {
             <div className="su-info-box">
               <Row label="Email" value={form.email} />
               <Row label="Verified at" value={formatDate(emailVerifiedAt)} />
-              <Row label="Plan" value={selectedPlan ? `${selectedPlan.name} — $${selectedPlan.display_price}` : form.subscription_plan} />
+              <Row label="Plan" value={selectedPlan ? selectedPlan.name + " — " + formatPlanPrice(selectedPlan) : form.subscription_plan} />
             </div>
 
+            {errorMessage && <a className="su-link" href="/signup?resume=1" onClick={() => sessionStorage.removeItem(checkoutKey)}>Resume with password</a>}
             <button
               className="narlit-button narlit-button-primary"
-              disabled={isPending}
+              disabled={isPending || !selectedPlan}
               onClick={handlePayment}
             >
               {isPending ? "Preparing…" : "Open Stripe checkout"}
@@ -377,7 +419,7 @@ function PlanOption({
   onClick: () => void;
 }) {
   return (
-    <button type="button" onClick={onClick} className={`su-plan ${active ? "su-plan-active" : ""}`}>
+    <button type="button" aria-pressed={active} onClick={onClick} className={`su-plan ${active ? "su-plan-active" : ""}`}>
       <span className="su-plan-title">{title}</span>
       <span className="su-plan-price">{price}</span>
       {note && <span className="su-plan-note">{note}</span>}

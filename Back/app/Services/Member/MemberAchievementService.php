@@ -14,7 +14,6 @@ class MemberAchievementService
 {
     public function list(User $user): array
     {
-        $completedPercent = (int) config('services.impact.completed_read_percent', 80);
 
         $achievements = Achievement::query()->orderBy('id')->get();
         $existing = UserAchievement::query()
@@ -24,7 +23,7 @@ class MemberAchievementService
 
         $completedReads = ArticleRead::query()
             ->where('user_id', $user->id)
-            ->where('read_percent', '>=', $completedPercent)
+            ->where('counted_for_payout', true)
             ->count();
 
         $organizationsSupported = ImpactTransaction::query()

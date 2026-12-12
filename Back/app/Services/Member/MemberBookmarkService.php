@@ -10,21 +10,24 @@ use App\Models\User;
 
 class MemberBookmarkService
 {
-    public function list(User $user): array
+    public function list(User $user, ?int $before = null): array
     {
-        $completedPercent = (int) config('services.impact.completed_read_percent', 80);
-
         $bookmarks = Bookmark::query()
-            ->with(['article.organizationProfile'])
+            ->with('article.organizationProfile')
+            ->whereHas('article', fn ($q) => $q->where('status', 'published'))
             ->where('user_id', $user->id)
-            ->orderByDesc('created_at')
-            ->get();
+            ->when($before, fn ($q) => $q->where('id', '<', $before))
+            ->orderByDesc('id')
+            ->limit(26)->get();
 
-        $items = $bookmarks->map(function (Bookmark $b) use ($user, $completedPercent): array {
-            return $this->present($b, $user, $completedPercent);
-        })->values()->all();
+        $page = $bookmarks->take(25);
+        $read = ArticleRead::where('user_id', $user->id)->where('counted_for_payout', true)
+            ->whereIn('article_id', $page->pluck('article_id'))->pluck('article_id')->flip();
 
-        return ['bookmarks' => $items];
+        return [
+            'bookmarks' => $page->map(fn (Bookmark $b) => $this->present($b, $read->has($b->article_id)))->values()->all(),
+            'next_cursor' => $bookmarks->count() > 25 ? $page->last()->id : null,
+        ];
     }
 
     public function create(User $user, string $articlePublicId): array
@@ -45,9 +48,10 @@ class MemberBookmarkService
         $bookmark->refresh();
         $bookmark->setRelation('article', $article);
 
-        $completedPercent = (int) config('services.impact.completed_read_percent', 80);
+        $read = ArticleRead::where('user_id', $user->id)->where('article_id', $article->id)
+            ->where('counted_for_payout', true)->exists();
 
-        return ['bookmark' => $this->present($bookmark, $user, $completedPercent)];
+        return ['bookmark' => $this->present($bookmark, $read)];
     }
 
     public function delete(User $user, string $articlePublicId): array
@@ -66,17 +70,9 @@ class MemberBookmarkService
         return ['deleted' => $deleted > 0];
     }
 
-    protected function present(Bookmark $b, User $user, int $completedPercent): array
+    protected function present(Bookmark $b, bool $isRead): array
     {
         $article = $b->article;
-        $isRead = false;
-        if ($article !== null) {
-            $isRead = ArticleRead::query()
-                ->where('user_id', $user->id)
-                ->where('article_id', $article->id)
-                ->where('read_percent', '>=', $completedPercent)
-                ->exists();
-        }
 
         return [
             'id' => $b->id,

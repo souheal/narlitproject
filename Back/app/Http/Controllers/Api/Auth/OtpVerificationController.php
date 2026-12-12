@@ -11,6 +11,7 @@ use App\Services\Auth\OtpService;
 use App\Support\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 class OtpVerificationController extends Controller
 {
@@ -18,8 +19,7 @@ class OtpVerificationController extends Controller
 
     public function __construct(
         protected OtpService $otpService,
-    ) {
-    }
+    ) {}
 
     public function verify(VerifyOtpRequest $request): JsonResponse
     {
@@ -47,7 +47,11 @@ class OtpVerificationController extends Controller
             ]);
         }
 
+        $checkoutToken = Str::random(64);
+        cache()->put('checkout:proof:'.$verifiedUser->public_id, hash('sha256', $checkoutToken), now()->addHours(2));
+
         return $this->success('Email verified successfully.', [
+            'checkout_token' => $checkoutToken,
             'user' => [
                 'public_id' => $verifiedUser->public_id,
                 'email' => $verifiedUser->email,
@@ -64,6 +68,10 @@ class OtpVerificationController extends Controller
 
         if ($user === null) {
             throw new ApiException('No registration was found for the provided email address.', 404);
+        }
+
+        if ($user->email_verified_at || $user->deleted_at) {
+            throw new ApiException('This registration does not need a new code.', 409);
         }
 
         $otpPayload = $this->otpService->issueForUser($user);

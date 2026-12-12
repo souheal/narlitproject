@@ -18,6 +18,7 @@ class MemberDashboardFlowTest extends TestCase
         parent::setUp();
 
         $this->createTestSchema();
+        (require database_path('migrations/2026_07_13_010000_create_platform_settings_table.php'))->up();
     }
 
     public function test_member_dashboard_returns_impact_stories_and_funding_breakdown(): void
@@ -50,7 +51,10 @@ class MemberDashboardFlowTest extends TestCase
     public function test_member_can_record_article_read_and_generate_impact(): void
     {
         [$user, $articles] = $this->seedMemberDashboardData();
-        $article = $articles[1];
+        $article = $articles[1]->replicate();
+        $article->public_id = (string) Str::uuid();
+        $article->slug = 'new-unread-story';
+        $article->save();
 
         Sanctum::actingAs($user);
 
@@ -122,15 +126,21 @@ class MemberDashboardFlowTest extends TestCase
             'updated_at' => now(),
         ]);
 
+        $publisher = $user->replicate();
+        $publisher->public_id = (string) Str::uuid();
+        $publisher->email = 'publisher@example.org';
+        $publisher->username = 'publisher';
+        $publisher->save();
+
         $organizations = collect([
             ['name' => 'CAIR', 'category' => 'Civil Rights'],
             ['name' => 'Feeding America', 'category' => 'Food Security'],
             ['name' => 'Doctors Without Borders', 'category' => 'Healthcare'],
-        ])->map(function (array $organization, int $index) use ($user): array {
+        ])->map(function (array $organization, int $index) use ($publisher): array {
             DB::table('organization_profiles')->insert([
                 'id' => $index + 1,
                 'public_id' => (string) Str::uuid(),
-                'user_id' => $user->id,
+                'user_id' => $publisher->id,
                 'organization_name' => $organization['name'],
                 'tax_id' => '12345678'.$index,
                 'irs_verified' => true,

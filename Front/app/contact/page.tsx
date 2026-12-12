@@ -32,7 +32,7 @@ export default function ContactPage() {
           setError(payload?.message ?? Object.values(payload?.errors ?? {}).flat().join(" ") ?? "Failed to send.");
           return;
         }
-        setFeedback("Thanks — we'll get back to you within one business day.");
+        setFeedback("Message received. Your reference is " + payload.data.ticket.public_id);
         setName(""); setEmail(""); setSubject(""); setMessage("");
       } catch { setError("Failed to send. Try again shortly."); }
     });
@@ -54,8 +54,8 @@ export default function ContactPage() {
 
           <div className="rg-split" style={{ gap: 40, marginTop: 40 }}>
             <form onSubmit={handleSubmit}>
-              {feedback && <p className="narlit-feedback narlit-feedback-success">{feedback}</p>}
-              {error && <p className="narlit-feedback narlit-feedback-error">{error}</p>}
+              {feedback && <p role="status" className="narlit-feedback narlit-feedback-success">{feedback}</p>}
+              {error && <p role="alert" className="narlit-feedback narlit-feedback-error">{error}</p>}
 
               <label className="narlit-field">
                 <span>Your name</span>
@@ -81,7 +81,7 @@ export default function ContactPage() {
               </label>
               <label className="narlit-field" style={{ marginTop: 12 }}>
                 <span>Message</span>
-                <textarea value={message} onChange={(e) => setMessage(e.target.value)} required rows={6} />
+                <textarea value={message} onChange={(e) => setMessage(e.target.value)} required minLength={10} maxLength={5000} rows={6} />
               </label>
               <button type="submit" className="hm-article-btn" style={{ marginTop: 16 }} disabled={isPending}>
                 {isPending ? "Sending…" : "Send message"}
@@ -111,10 +111,9 @@ export default function ContactPage() {
               </div>
 
               <div style={{ marginTop: 16, padding: 20, background: "var(--panel)", border: "1px solid var(--line)", borderRadius: 14 }}>
-                <h3 style={{ margin: "0 0 12px", fontSize: "1rem" }}>Response times</h3>
+                <h3 style={{ margin: "0 0 12px", fontSize: "1rem" }}>Following up</h3>
                 <p style={{ fontSize: "0.85rem", margin: 0, color: "var(--muted)", lineHeight: 1.6 }}>
-                  Weekdays: within 1 business day.<br />
-                  Weekends: on Monday morning.
+                  Keep your reference and include it in any follow-up email.
                 </p>
               </div>
             </aside>

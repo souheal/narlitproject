@@ -15,6 +15,7 @@ function buildUrl(request: NextRequest, path: string): URL {
 // Pages accessible to everyone — never redirected
 const TRULY_PUBLIC_PATHS = [
   "/",
+  "/preview",
   "/about",
   "/contact",
   "/terms",
@@ -43,10 +44,10 @@ const KNOWN_SEGMENTS = new Set([
   "about", "account", "achievements", "admin", "articles", "billing", "bookmarks",
   "contact", "cookies", "dashboard", "explore", "forgot-password", "help", "history",
   "impact", "login", "notifications", "onboarding", "organization", "organizations",
-  "preferences", "privacy", "profile", "search", "signup", "subscription", "terms",
+  "preview", "preferences", "privacy", "profile", "search", "signup", "subscription", "terms",
 ]);
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   const firstSegment = pathname.split("/")[1] ?? "";

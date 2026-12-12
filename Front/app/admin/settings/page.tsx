@@ -274,6 +274,8 @@ export default function AdminSettingsPage() {
 
           {tab === "subscription_plans" && (() => {
             const plans = settings.subscription_plans.plans;
+            const monthly = plans.find(p => p.key === "monthly" && p.billing_interval === "monthly" && p.enabled);
+            const annualCents = Math.round(Number(monthly?.display_price) * 100) * 12;
             const enabledMissingStripe = plans
               .map((p, idx) => ({ idx, name: p.name, missing: p.enabled && !(p.stripe_price_id ?? "").trim() }))
               .filter((p) => p.missing);
@@ -332,7 +334,10 @@ export default function AdminSettingsPage() {
                           <option value="yearly">Yearly</option>
                         </select>
                       </SettingField>
-                      <SettingField label="Price" error={priceErr?.[0]}>
+                      <SettingField label="Price" error={priceErr?.[0]}
+                        hint={plan.key === "yearly" && plan.billing_interval === "yearly" && annualCents > 0
+                          ? "12 monthly payments total $" + (annualCents / 100).toFixed(2) + ". Match the Stripe price ID to the yearly price you enter."
+                          : undefined}>
                         <div className="admin-input-prefix">
                           <span>$</span>
                           <input
@@ -360,6 +365,12 @@ export default function AdminSettingsPage() {
                         />
                       </SettingField>
                     </div>
+                    {plan.key === "yearly" && plan.billing_interval === "yearly" && annualCents > 0 &&
+                      Math.round(Number(plan.display_price) * 100) !== annualCents && (
+                      <button type="button" className="admin-btn admin-btn-approve" onClick={() =>
+                        updatePlan(i, { display_price: (annualCents / 100).toFixed(2), stripe_price_id: null })
+                      }>Match 12 monthly payments and clear old price ID</button>
+                    )}
                   </li>
                 );})}
               </ul>
@@ -398,18 +409,8 @@ export default function AdminSettingsPage() {
                     onChange={(e) => updateGroup("payout", { payout_day_of_month: Number(e.target.value) })}
                   />
                 </SettingField>
-                <SettingField label="Automatic execution" hint="Run payouts without manual approval">
-                  <label className="admin-toggle">
-                    <input
-                      type="checkbox"
-                      checked={settings.payout.automatic_execution_enabled}
-                      onChange={(e) => updateGroup("payout", { automatic_execution_enabled: e.target.checked })}
-                    />
-                    <span className="admin-toggle-track" />
-                    <span className="admin-toggle-label">
-                      {settings.payout.automatic_execution_enabled ? "Enabled" : "Disabled"}
-                    </span>
-                  </label>
+                <SettingField label="Execution" hint="An administrator processes eligible batches on or after the configured day.">
+                  <span>Manual approval</span>
                 </SettingField>
                 <SettingField label="Retry attempts" hint="How many times to retry a failed transfer">
                   <input

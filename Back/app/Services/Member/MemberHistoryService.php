@@ -33,7 +33,7 @@ class MemberHistoryService
     protected function present(ArticleRead $r): array
     {
         $article = $r->article;
-        $completed = (int) $r->read_percent >= (int) config('services.impact.completed_read_percent', 80);
+        $completed = (bool) $r->counted_for_payout;
 
         return [
             'id' => $r->id,

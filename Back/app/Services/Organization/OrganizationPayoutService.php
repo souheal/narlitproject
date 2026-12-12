@@ -2,9 +2,9 @@
 
 namespace App\Services\Organization;
 
-use App\Models\ImpactTransaction;
 use App\Models\OrganizationProfile;
 use App\Models\PayoutItem;
+use App\Services\Admin\PlatformSettingsService;
 use Illuminate\Support\Carbon;
 
 class OrganizationPayoutService
@@ -14,16 +14,15 @@ class OrganizationPayoutService
         $currency = (string) config('services.stripe.currency', 'USD');
 
         $items = PayoutItem::query()
-            ->with('batch:id,public_id,batch_month,status')
+            ->with('batch:id,public_id,batch_month,status,metadata')
             ->where('organization_profile_id', $organization->id)
             ->orderByDesc('created_at')
             ->get();
 
         $payouts = $items->map(fn (PayoutItem $item): array => $this->transformItem($item, $currency))->all();
 
-        $totalEarnedAllTime = (float) ImpactTransaction::query()
-            ->where('organization_profile_id', $organization->id)
-            ->sum('amount');
+        $latest = $items->reject(fn ($item) => $item->batch->status === 'canceled')->sortByDesc('batch.batch_month')->first();
+        $carried = $latest?->transfer_status === 'on_hold' ? (float) $latest->payout_amount : 0;
 
         $pendingAmount = (float) $items
             ->filter(fn (PayoutItem $item): bool => in_array($item->transfer_status, ['pending', 'failed'], true)
@@ -31,23 +30,25 @@ class OrganizationPayoutService
             ->sum(fn (PayoutItem $item): float => (float) $item->payout_amount);
 
         $totalPaid = (float) $items
-            ->filter(fn (PayoutItem $item): bool => $item->transfer_status === 'succeeded')
+            ->filter(fn (PayoutItem $item): bool => $item->transfer_status === PayoutItem::COMPLETED)
             ->sum(fn (PayoutItem $item): float => (float) $item->payout_amount);
 
         $lastPaid = $items
-            ->first(fn (PayoutItem $item): bool => $item->transfer_status === 'succeeded');
+            ->sortByDesc('transferred_at')->first(fn (PayoutItem $item): bool => $item->transfer_status === PayoutItem::COMPLETED);
 
         $stripeConnected = (bool) $organization->payouts_enabled
             && ! empty($organization->stripe_connect_account_id);
 
         $summary = [
-            'total_earned_all_time' => $this->money($totalEarnedAllTime),
+            'total_earned_all_time' => $this->money($totalPaid + $pendingAmount + $carried),
+            'carried_amount' => $this->money($carried),
             'total_paid' => $this->money($totalPaid),
             'pending_amount' => $this->money($pendingAmount),
             'pending_payout' => $this->money($pendingAmount),
             'last_payout_amount' => $lastPaid ? $this->money((float) $lastPaid->payout_amount) : $this->money(0),
             'last_payout_at' => $lastPaid?->transferred_at?->toIso8601String(),
-            'next_payout_date' => $this->nextPayoutDate(),
+            'next_payout_date' => $latest?->transfer_status === 'pending' && isset($latest->batch->metadata['inputs']['eligible_on'])
+                ? $latest->batch->metadata['inputs']['eligible_on'] : $this->nextPayoutDate(),
             'currency' => $currency,
             'stripe_connected' => $stripeConnected,
         ];
@@ -103,7 +104,7 @@ class OrganizationPayoutService
     protected function normalizeStatus(?string $status): string
     {
         return match ($status) {
-            'succeeded' => 'paid',
+            PayoutItem::COMPLETED => 'paid',
             'processing' => 'processing',
             'failed' => 'failed',
             'on_hold' => 'on_hold',
@@ -114,8 +115,13 @@ class OrganizationPayoutService
 
     protected function nextPayoutDate(): string
     {
-        // Convention: payouts run on the 1st of each month.
-        return now()->addMonthNoOverflow()->startOfMonth()->toDateString();
+        $day = (int) app(PlatformSettingsService::class)->group('payout')['payout_day_of_month'];
+        $next = now()->startOfMonth();
+        if (now()->day > min($day, $next->daysInMonth)) {
+            $next->addMonth();
+        }
+
+        return $next->day(min($day, $next->daysInMonth))->toDateString();
     }
 
     protected function money(float $value): string

@@ -3,70 +3,91 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import {
+  ArrowUpRight, Building2, ChartNoAxesCombined, CreditCard, HandCoins, History,
+  Inbox, LayoutDashboard, LogOut, Menu, Newspaper, Settings2, Users, X,
+} from "lucide-react";
+import { Brand } from "@/components/PublicNav";
 import { clearAdminToken } from "@/lib/auth";
 import { adminFetch } from "@/lib/api";
+import s from "./admin.module.css";
+
+const sections = [
+  [
+    ["dashboard", "Dashboard", LayoutDashboard],
+    ["analytics", "Analytics", ChartNoAxesCombined],
+  ],
+  [
+    ["organizations", "Organizations", Building2],
+    ["users", "Users", Users],
+    ["articles", "Articles", Newspaper],
+    ["support", "Support", Inbox],
+  ],
+  [
+    ["subscriptions", "Subscriptions", CreditCard],
+    ["payouts", "Payouts", HandCoins],
+  ],
+  [
+    ["audit", "Audit log", History],
+    ["settings", "Settings", Settings2],
+  ],
+] as const;
+
+async function handleLogout() {
+  try { await adminFetch("/auth/logout", { method: "POST" }); } catch { /* Also clear an expired session. */ }
+  clearAdminToken();
+  window.location.replace("/login");
+}
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const navRef = useRef<HTMLElement>(null);
+  const current = usePathname().split("/")[2];
+  const drawer = useRef<HTMLDialogElement>(null);
 
-  // On phones the nav is a horizontal strip; keep the current page's tab in view.
   useEffect(() => {
-    const nav = navRef.current;
-    const active = nav?.querySelector<HTMLElement>(".admin-nav-item-active");
-    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
-    const offset = active.getBoundingClientRect().left - nav.getBoundingClientRect().left + nav.scrollLeft;
-    nav.scrollLeft = offset - (nav.clientWidth - active.offsetWidth) / 2;
-  }, [pathname]);
+    const wide = window.matchMedia("(min-width: 961px)");
+    const close = () => drawer.current?.close();
+    wide.addEventListener("change", close);
+    return () => wide.removeEventListener("change", close);
+  }, []);
 
-  async function handleLogout() {
-    try { await adminFetch("/auth/logout", { method: "POST" }); } catch { /* noop */ }
-    clearAdminToken();
-    window.location.href = "/login";
-  }
-
-  const navItems = [
-    { href: "/admin/dashboard",      label: "Dashboard",      icon: "🏠" },
-    { href: "/admin/organizations",  label: "Organizations",  icon: "🏢" },
-    { href: "/admin/users",          label: "Users",          icon: "👥" },
-    { href: "/admin/articles",       label: "Articles",       icon: "📰" },
-    { href: "/admin/subscriptions",  label: "Subscriptions",  icon: "💳" },
-    { href: "/admin/payouts",        label: "Payouts",        icon: "💰" },
-    { href: "/admin/analytics",      label: "Analytics",      icon: "📊" },
-    { href: "/admin/audit",          label: "Audit log",      icon: "📋" },
-    { href: "/admin/settings",       label: "Settings",       icon: "⚙️" },
-  ];
+  const sidebar = (
+    <div className={s.sidebar}>
+      <div className={s.identity}>
+        <Brand />
+        <span>Admin</span>
+        <button className={s.toggle} aria-label="Close menu" onClick={() => drawer.current?.close()}><X /></button>
+      </div>
+      <nav aria-label="Administration">
+        {sections.map(group => (
+          <div className={s.group} key={group[0][0]}>
+            {group.map(([route, label, Icon]) => (
+              <Link key={route} href={"/admin/" + route} aria-current={current === route ? "page" : undefined}
+                onClick={() => drawer.current?.close()}>
+                <Icon aria-hidden size={19} />{label}
+              </Link>
+            ))}
+          </div>
+        ))}
+      </nav>
+      <div className={s.bottom}>
+        <Link href="/"><ArrowUpRight aria-hidden size={19} />View site</Link>
+        <button onClick={handleLogout}><LogOut aria-hidden size={19} />Sign out</button>
+      </div>
+    </div>
+  );
 
   return (
-    <div className="admin-shell" suppressHydrationWarning>
-      <aside className="admin-sidebar" suppressHydrationWarning>
-        <div className="admin-brand" suppressHydrationWarning>
-          <span style={{ color: "var(--orange)", fontWeight: 900 }}>NAR</span>
-          <span style={{ color: "var(--teal)", fontWeight: 900 }}>LIT</span>
-          <span className="admin-brand-label">Admin</span>
-        </div>
-
-        <nav className="admin-nav" ref={navRef} suppressHydrationWarning>
-          {navItems.map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`admin-nav-item ${pathname.startsWith(item.href) ? "admin-nav-item-active" : ""}`}
-            >
-              <span>{item.icon}</span>
-              <span>{item.label}</span>
-            </Link>
-          ))}
-        </nav>
-
-        <button className="admin-logout-btn" onClick={handleLogout}>
-          Sign out
-        </button>
-      </aside>
-
-      <main className="admin-main" suppressHydrationWarning>
-        {children}
-      </main>
+    <div className={s.shell}>
+      <a className={s.skip} href="#admin-content">Skip to content</a>
+      <aside className={s.rail}>{sidebar}</aside>
+      <header className={s.mobile}>
+        <Brand /><span>Admin</span>
+        <button className={s.toggle} aria-label="Open menu" aria-haspopup="dialog" onClick={() => drawer.current?.showModal()}><Menu /></button>
+      </header>
+      <dialog ref={drawer} aria-label="Admin menu" className={s.drawer} onClick={e => {
+        if (e.target === e.currentTarget) drawer.current?.close();
+      }}>{sidebar}</dialog>
+      <main className={s.content} id="admin-content" tabIndex={-1}>{children}</main>
     </div>
   );
 }
