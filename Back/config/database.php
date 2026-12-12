@@ -86,8 +86,6 @@ return [
 
         'pgsql' => [
             'driver' => 'pgsql',
-            // Match Laravel's UTC timestamps for inserts and reporting boundaries.
-            'timezone' => 'UTC',
             'url' => env('DB_URL'),
             'host' => env('DB_HOST', '127.0.0.1'),
             'port' => env('DB_PORT', '5432'),

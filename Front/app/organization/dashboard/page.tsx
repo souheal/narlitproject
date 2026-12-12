@@ -104,7 +104,7 @@ export default function OrgDashboardPage() {
   const maxMonthly = Math.max(1, ...monthly.map((m) => m.reads));
 
   const stats: Stat[] = [
-    { label: "Estimated this month", value: `$${s?.earned_this_month ?? "0.00"}`, hint: `$${s?.earned_all_time ?? "0.00"} all time`, icon: EarnedIcon, tone: "orange" },
+    { label: "Earned This Month", value: `$${s?.earned_this_month ?? "0.00"}`, hint: `$${s?.earned_all_time ?? "0.00"} all time`, icon: EarnedIcon, tone: "orange" },
     { label: "Reads This Month", value: s?.total_reads_this_month ?? 0, hint: `${s?.unique_readers_this_month ?? 0} unique readers`, icon: ReadsIcon, tone: "teal" },
     { label: "Published Articles", value: s?.published_articles ?? 0, hint: `${s?.pending_articles ?? 0} pending review`, icon: PublishedIcon, tone: "orange" },
     { label: "Pending Payout", value: `$${s?.pending_payout ?? "0.00"}`, hint: "Paid monthly", icon: PayoutIcon, tone: "teal" },

@@ -22,8 +22,9 @@ export default function AboutPage() {
             issues they care about but don&apos;t know where their donations actually land.
           </p>
           <p style={{ fontSize: "1.05rem", color: "var(--muted)", lineHeight: 1.7 }}>
-            We pool part of net subscription revenue each month. The time you spend reading and how far you
-            get through a story determine whether it qualifies. Each qualifying read helps direct the fund.
+            We built a subscription that turns reading into direct funding. When you finish an article
+            published by a nonprofit on NarLit, part of your monthly subscription goes to them.
+            No guilt-tripping, no side donations — just meaningful reading that adds up.
           </p>
 
           <div
@@ -38,8 +39,8 @@ export default function AboutPage() {
               borderRadius: 16,
             }}
           >
-            <Stat value="Monthly" label="fund allocation" />
-            <Stat value="Time + depth" label="qualify a completed read" />
+            <Stat value="~$2.31" label="of every $7 goes to nonprofits" />
+            <Stat value="80%" label="read threshold that counts as complete" />
             <Stat value="100%" label="of eligible U.S. nonprofits welcome" />
           </div>
 
@@ -59,7 +60,7 @@ export default function AboutPage() {
             />
             <Belief
               title="Numbers you can see."
-              body="Your dashboard estimates impact. Final payments depend on revenue and all qualifying reads."
+              body="Your impact dashboard shows exactly which nonprofits you've funded, when, and how much."
             />
           </ul>
 

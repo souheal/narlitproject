@@ -49,7 +49,7 @@ class TestUserSeeder extends Seeder
             'stripe_customer_id'     => 'cus_test_narlit',
             'stripe_subscription_id' => 'sub_test_narlit',
             'plan'                   => 'yearly',
-            'amount'                 => '84.00',
+            'amount'                 => 9600,
             'status'                 => 'active',
             'started_at'             => now(),
             'expires_at'             => now()->addYear(),

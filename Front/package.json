@@ -4,29 +4,21 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build --webpack",
+    "build": "next build",
     "start": "next start",
-    "lint": "eslint .",
-    "test:ui": "playwright test"
+    "lint": "next lint"
   },
   "dependencies": {
-    "@fontsource-variable/dm-sans": "5.3.1",
-    "@fontsource-variable/fraunces": "5.3.2",
-    "lucide-react": "1.91.0",
-    "motion": "15.0.2",
-    "next": "16.5.1",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
+    "next": "15.3.2",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
     "three": "^0.169.0"
   },
   "devDependencies": {
-    "@playwright/test": "1.66.0",
     "@types/node": "22.15.18",
-    "@types/react": "19.3.3",
-    "@types/react-dom": "19.3.0",
+    "@types/react": "19.1.6",
+    "@types/react-dom": "19.1.5",
     "@types/three": "^0.169.0",
-    "eslint": "9.39.5",
-    "eslint-config-next": "16.5.1",
-    "typescript": "5.9.3"
+    "typescript": "5.8.3"
   }
 }

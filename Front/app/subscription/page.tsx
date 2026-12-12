@@ -90,7 +90,6 @@ export default function SubscriptionPage() {
   }, []);
 
   function switchPlan(plan: Plan) {
-    if (!window.confirm("Switch to " + plan.name + " at $" + plan.amount + " (" + plan.interval + ")? Stripe will bill any prorated difference immediately and renew the plan automatically.")) return;
     setFeedback(""); setError("");
     startTransition(async () => {
       try {
@@ -165,7 +164,7 @@ export default function SubscriptionPage() {
   }));
   const invoices = data?.invoices ?? [];
   const isActive = sub?.status === "active";
-  const isCanceling = isActive && !!sub?.cancel_at;
+  const isCanceling = !!sub?.cancel_at;
 
   return (
     <div className="hm-shell" suppressHydrationWarning>
@@ -175,7 +174,7 @@ export default function SubscriptionPage() {
           <h2 className="hm-section-title">Your subscription</h2>
 
           {feedback && <p className="narlit-feedback narlit-feedback-success">{feedback}</p>}
-          {error && <p role="alert" className="narlit-feedback narlit-feedback-error">{error}</p>}
+          {error && <p className="narlit-feedback narlit-feedback-error">{error}</p>}
 
           {loading && (
             <div aria-busy="true" aria-label="Loading subscription">
@@ -251,7 +250,7 @@ export default function SubscriptionPage() {
                 </h3>
                 <p className="hm-panel-sub">
                   {isActive
-                    ? `${sub?.currency} $${sub?.amount} · ${isCanceling ? "Ends" : "Renews"} ${sub?.current_period_end ? new Date(sub.current_period_end).toLocaleDateString() : "—"}`
+                    ? `${sub?.currency} $${sub?.amount} · Renews ${sub?.current_period_end ? new Date(sub.current_period_end).toLocaleDateString() : "—"}`
                     : sub?.status === "canceled"
                       ? "Your subscription is canceled."
                       : "You don't have an active subscription."}
@@ -263,7 +262,7 @@ export default function SubscriptionPage() {
                 )}
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                {isActive && (
+                {isActive && sub?.payment_method_id && (
                   <button className="hm-pager-btn" onClick={updatePaymentMethod} disabled={isPending}>
                     Update payment method
                   </button>

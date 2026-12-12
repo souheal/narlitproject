@@ -33,6 +33,18 @@ export default function AccountPage() {
     });
   }, []);
 
+  function requestExport() {
+    setFeedback(""); setError("");
+    startTransition(async () => {
+      try {
+        const res = await apiFetch("/member/account/export", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) { setError(data?.message ?? "Failed to request export."); return; }
+        setFeedback("Export requested — we'll email you a download link within 24 hours.");
+      } catch { setError("Failed to request export."); }
+    });
+  }
+
   function downloadNow() {
     setFeedback(""); setError("");
     startTransition(async () => {
@@ -99,17 +111,21 @@ export default function AccountPage() {
           </p>
 
           {feedback && <p className="narlit-feedback narlit-feedback-success">{feedback}</p>}
-          {error && <p role="alert" className="narlit-feedback narlit-feedback-error">{error}</p>}
+          {error && <p className="narlit-feedback narlit-feedback-error">{error}</p>}
 
           {/* Data export */}
           <div className="hm-panel" style={{ marginTop: 24, padding: 24 }}>
             <h3 className="hm-panel-title">Export your data</h3>
             <p className="hm-panel-sub" style={{ marginTop: 6, lineHeight: 1.6 }}>
-              Download your profile and reading history as a JSON file.
+              Download a copy of everything NarLit stores about you: profile, subscription history, articles read,
+              donations, and bookmarks. Delivered as a JSON file.
             </p>
             <div style={{ display: "flex", gap: 8, marginTop: 16, flexWrap: "wrap" }}>
               <button className="hm-article-btn" onClick={downloadNow} disabled={isPending}>
                 Download now
+              </button>
+              <button className="hm-pager-btn" onClick={requestExport} disabled={isPending}>
+                Email me a link instead
               </button>
             </div>
           </div>
@@ -137,8 +153,8 @@ export default function AccountPage() {
           >
             <h3 style={{ margin: 0, fontSize: "1rem", color: "#e53935" }}>Danger zone</h3>
             <p style={{ color: "var(--muted)", marginTop: 6, lineHeight: 1.6 }}>
-              Closing your account immediately ends your subscription and removes your NarLit profile details.
-              We retain billing, support and reading records for accounting and follow-up.
+              Deleting your account is permanent. Your subscription will be canceled and all personal data will be
+              erased within 30 days. Reading records tied to donations may be retained anonymously for accounting.
             </p>
             <button
               onClick={() => setShowDeleteModal(true)}
@@ -169,11 +185,11 @@ export default function AccountPage() {
           <div className="admin-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 480 }}>
             <h3 style={{ marginTop: 0, color: "#e53935" }}>Delete your account?</h3>
             <p style={{ color: "var(--muted)", fontSize: "0.9rem", lineHeight: 1.6 }}>
-              This is <strong>permanent</strong>. Your access and subscription end immediately.
-              We remove profile details and retain billing, support and reading records.
+              This is <strong>permanent</strong>. Your subscription will be canceled and your personal data will be
+              erased within 30 days.
             </p>
 
-            {error && <p role="alert" className="narlit-feedback narlit-feedback-error">{error}</p>}
+            {error && <p className="narlit-feedback narlit-feedback-error">{error}</p>}
 
             <label className="narlit-field" style={{ marginTop: 16 }}>
               <span>Type DELETE to confirm</span>

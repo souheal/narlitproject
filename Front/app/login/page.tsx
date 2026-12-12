@@ -1,12 +1,8 @@
 "use client";
 
 import { FormEvent, useState, useTransition } from "react";
-import Image from "next/image";
-import Link from "next/link";
-import { ArrowLeft, ArrowRight, BookOpen, Building2, CircleAlert, Eye, EyeOff, LockKeyhole, Mail, Smartphone } from "lucide-react";
-import { Brand } from "@/components/PublicNav";
-import BlurText from "@/components/BlurText";
-import s from "./login.module.css";
+import LoginHero from "@/components/LoginHero";
+import NetworkBackground from "@/components/NetworkBackground";
 import { saveToken, saveAdminToken, saveRole, clearRole, cacheUser } from "@/lib/auth";
 
 const API_BASE_URL =
@@ -122,14 +118,13 @@ export default function LoginPage() {
         if (payload?.data?.next_step === "phone_mfa_required") {
           setMfaExpiresAt(payload.data.phone_mfa_expires_at ?? "");
           setStatus("A verification code was sent to your phone.");
-          setShowPassword(false);
-          setPassword("");
           setStep("mfa");
           return;
         }
 
-        if (!payload?.data?.token) throw new Error("No session was returned. Please sign in again.");
-        await completeLogin(payload.data.token);
+        if (payload?.data?.token) {
+          await completeLogin(payload.data.token);
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Something went wrong.");
       }
@@ -188,7 +183,6 @@ export default function LoginPage() {
         const payload = await response.json();
         if (!response.ok) throw new Error(payload?.message || "Failed to resend.");
         setMfaExpiresAt(payload.data?.phone_mfa_expires_at ?? "");
-        setMfaCode("");
         setStatus("A new code was sent to your phone.");
       } catch (err) {
         setError(err instanceof Error ? err.message : "Something went wrong.");
@@ -197,87 +191,139 @@ export default function LoginPage() {
   }
 
   return (
-    <main className={s.page}>
-      <header className={s.header}>
-        <Brand />
-        <Link className={s.back} href="/"><ArrowLeft size={16} aria-hidden />Back to home</Link>
-      </header>
+    <main className="login-shell" suppressHydrationWarning>
+      <LoginHero />
+      <NetworkBackground className="nb-root" />
+      <div className="narlit-backdrop narlit-backdrop-one" suppressHydrationWarning />
+      <div className="narlit-backdrop narlit-backdrop-two" suppressHydrationWarning />
 
-      <div className={s.art}>
-        <Image src="/narlit-dusk.webp" alt="A reader overlooking the sea as a lighthouse lights up at dusk"
-          fill sizes="(max-width: 820px) 100vw, 50vw" loading="eager" />
-      </div>
+      <div className="login-card" suppressHydrationWarning>
+        <div className="login-brand" suppressHydrationWarning>
+          <img src="/logo.png" alt="NarLit" className="su-logo" />
+          <div suppressHydrationWarning>
+            <h1 className="login-title">
+              <span style={{ color: "var(--orange)" }}>NAR</span>
+              <span style={{ color: "var(--teal)" }}>LIT</span>
+            </h1>
+            <p className="narlit-eyebrow" style={{ marginTop: 4 }}>
+              {step === "login" ? "Welcome back" : "Phone verification"}
+            </p>
+          </div>
+        </div>
 
-      <section className={s.body} aria-labelledby="sign-in-title">
-        <h1 id="sign-in-title">{step === "login"
-          ? <BlurText text="Welcome back" effect="drift" delay={70} distance={8} stepDuration={0.22} />
-          : "Check your phone"}</h1>
-        <p className={s.intro}>{step === "login" ? "Sign in to your NarLit account." : "Enter the six-digit code for " + email + "."}</p>
+        {step === "login" && <p className="login-sub">Pick up where your last story left off.</p>}
 
-        {error && <p role="alert" className={s.error}><CircleAlert size={18} aria-hidden />{error}</p>}
-        {status && <p role="status" className={s.status}>{status}</p>}
+        {error  && <p className="narlit-feedback narlit-feedback-error">{error}</p>}
+        {status && <p className="narlit-feedback narlit-feedback-success">{status}</p>}
 
-        {step === "login" ? (
-          <>
-            <form key="login" onSubmit={handleSubmit} aria-busy={isPending}>
-              <label htmlFor="email">Email address</label>
-              <div className={s.field}>
-                <Mail size={19} aria-hidden />
-                <input id="email" name="email" type="email" autoComplete="username" value={email}
-                  placeholder="you@example.com" onChange={e => setEmail(e.target.value)} readOnly={isPending} required />
-              </div>
-              <div className={s.row}>
-                <label htmlFor="password">Password</label>
-                <Link className={s.link} href="/forgot-password">Forgot password?</Link>
-              </div>
-              <div className={s.field}>
-                <LockKeyhole size={19} aria-hidden />
-                <input id="password" name="password" type={showPassword ? "text" : "password"} autoComplete="current-password"
-                  value={password} placeholder="Enter your password" onChange={e => setPassword(e.target.value)} readOnly={isPending} required />
-                <button type="button" onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? "Hide password" : "Show password"}>
-                  {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
+        {step === "login" && (
+          <form className="login-form" onSubmit={handleSubmit}>
+            <label className="narlit-field">
+              <span>Email</span>
+              <input
+                type="email"
+                value={email}
+                autoComplete="email"
+                placeholder="you@example.com"
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
+            </label>
+
+            <label className="narlit-field">
+              <span>Password</span>
+              <div className="login-pw">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  autoComplete="current-password"
+                  placeholder="••••••••"
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+                <button
+                  type="button"
+                  className="login-pw-toggle"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? "Hide" : "Show"}
                 </button>
               </div>
-              <button className={s.submit} type="submit" disabled={isPending}>
-                {isPending ? "Signing in…" : "Sign in"}<ArrowRight size={19} aria-hidden />
-              </button>
-            </form>
+            </label>
 
-            <div className={s.divider}>New to NarLit?</div>
-            <div className={s.create}>
-              <Link href="/signup"><BookOpen aria-hidden size={19} />Join as a reader</Link>
-              <Link href="/signup/organizer"><Building2 aria-hidden size={19} />I’m a nonprofit</Link>
-            </div>
-            <p className={s.resume}><Link className={s.link} href="/signup?resume=1">Resume checkout or resubscribe</Link></p>
-          </>
-        ) : (
-          <form key="mfa" onSubmit={handleMfa} aria-busy={isPending}>
-            <label htmlFor="code">Verification code</label>
-            <div className={s.field}>
-              <Smartphone size={19} aria-hidden />
-              <input autoFocus id="code" name="code" inputMode="numeric" autoComplete="one-time-code" value={mfaCode}
-                pattern="[0-9]{6}" maxLength={6} placeholder="6-digit code" onChange={e => setMfaCode(e.target.value)}
-                readOnly={isPending} required />
-            </div>
-            {mfaExpiresAt && <p className={s.expiry}>Code expires {formatDate(mfaExpiresAt)}</p>}
-            <button className={s.submit} type="submit" disabled={isPending}>
-              {isPending ? "Please wait…" : "Verify and sign in"}<ArrowRight size={19} aria-hidden />
+            <button
+              className="narlit-button narlit-button-primary"
+              type="submit"
+              disabled={isPending}
+            >
+              {isPending ? "Signing in..." : "Sign in"}
             </button>
-            <div className={s.row}>
-              <button type="button" className={s.link} disabled={isPending} onClick={() => {
-                setMfaCode(""); setError(""); setStatus(""); setStep("login");
-              }}>Back to sign in</button>
-              <button type="button" className={s.link} disabled={isPending} onClick={handleResendMfa}>Resend code</button>
+            <p className="su-footer">
+              <a href="/forgot-password" className="su-link">Forgot password?</a>
+            </p>
+          </form>
+        )}
+
+        {step === "mfa" && (
+          <form className="login-form" onSubmit={handleMfa}>
+            {mfaExpiresAt && (
+              <div className="su-info-box" suppressHydrationWarning>
+                <div className="su-row">
+                  <span className="su-row-label">Code expires</span>
+                  <span className="su-row-value">{formatDate(mfaExpiresAt)}</span>
+                </div>
+              </div>
+            )}
+
+            <label className="narlit-field">
+              <span>Verification code</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={mfaCode}
+                placeholder="6-digit code"
+                onChange={(e) => setMfaCode(e.target.value)}
+                required
+              />
+            </label>
+
+            <div className="su-actions" suppressHydrationWarning>
+              <button
+                className="narlit-button narlit-button-primary"
+                type="submit"
+                disabled={isPending}
+              >
+                {isPending ? "Verifying..." : "Verify"}
+              </button>
+              <button
+                type="button"
+                className="narlit-button narlit-button-secondary"
+                disabled={isPending}
+                onClick={handleResendMfa}
+              >
+                Resend code
+              </button>
             </div>
           </form>
         )}
-      </section>
-      <footer className={s.footer}>
-        <Link href="/privacy">Privacy</Link>
-        <Link href="/terms">Terms</Link>
-        <Link href="/contact">Contact</Link>
-      </footer>
+
+        {step === "login" && (
+          <div className="login-signup-section" suppressHydrationWarning>
+            <p className="login-footer">Don&apos;t have an account?</p>
+            <div className="login-signup-buttons" suppressHydrationWarning>
+              <a href="/signup" className="login-signup-btn login-signup-btn-user">
+                <span className="login-signup-icon">👤</span>
+                User
+              </a>
+              <a href="/signup/organizer" className="login-signup-btn login-signup-btn-organizer">
+                <span className="login-signup-icon">🎪</span>
+                Organization
+              </a>
+            </div>
+          </div>
+        )}
+      </div>
     </main>
   );
 }

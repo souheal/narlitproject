@@ -7,7 +7,6 @@ use App\Models\ArticleRead;
 use App\Models\ImpactTransaction;
 use App\Models\OrganizationProfile;
 use App\Models\Payment;
-use App\Models\PayoutItem;
 use App\Models\Subscription;
 use App\Models\User;
 use Illuminate\Support\Carbon;
@@ -77,10 +76,10 @@ class AdminDashboardService
                 ],
                 'donations' => [
                     'paid_out_all_time' => $this->money((float) DB::table('payout_items')
-                        ->where('transfer_status', PayoutItem::COMPLETED)
+                        ->where('transfer_status', 'succeeded')
                         ->sum('payout_amount')),
                     'paid_out_this_month' => $this->money((float) DB::table('payout_items')
-                        ->where('transfer_status', PayoutItem::COMPLETED)
+                        ->where('transfer_status', 'succeeded')
                         ->where('transferred_at', '>=', $monthStart)
                         ->sum('payout_amount')),
                     'pending_payout' => $this->money((float) DB::table('payout_items')
@@ -131,7 +130,7 @@ class AdminDashboardService
             $monthStart = $cursor->copy()->startOfMonth();
             $monthEnd = $cursor->copy()->endOfMonth();
             $amount = (float) Payment::query()
-                ->where('status', 'paid')
+                ->where('status', 'succeeded')
                 ->whereBetween('paid_at', [$monthStart, $monthEnd])
                 ->sum('amount');
             $series[] = [

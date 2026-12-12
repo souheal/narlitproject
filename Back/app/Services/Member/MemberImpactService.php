@@ -12,6 +12,7 @@ class MemberImpactService
 {
     public function show(User $user): array
     {
+        $completedPercent = (int) config('services.impact.completed_read_percent', 80);
         $currency = (string) config('services.stripe.currency', 'USD');
 
         $monthStart = now()->startOfMonth();
@@ -23,17 +24,17 @@ class MemberImpactService
 
         $monthlyDonated = (float) ImpactTransaction::query()
             ->where('user_id', $user->id)
-            ->where('created_at', '>=', $monthStart)->where('created_at', '<', $nextMonthStart)
+            ->whereBetween('created_at', [$monthStart, $nextMonthStart])
             ->sum('amount');
 
         $completedReads = ArticleRead::query()
             ->where('user_id', $user->id)
-            ->where('counted_for_payout', true)
+            ->where('read_percent', '>=', $completedPercent)
             ->count();
 
         $uniqueArticles = ArticleRead::query()
             ->where('user_id', $user->id)
-            ->where('counted_for_payout', true)
+            ->where('read_percent', '>=', $completedPercent)
             ->distinct('article_id')
             ->count('article_id');
 
@@ -91,12 +92,12 @@ class MemberImpactService
             $nextMonth = $monthStart->copy()->addMonth();
             $donated = (float) ImpactTransaction::query()
                 ->where('user_id', $user->id)
-                ->where('created_at', '>=', $monthStart)->where('created_at', '<', $nextMonth)
+                ->whereBetween('created_at', [$monthStart, $nextMonth])
                 ->sum('amount');
             $reads = (int) ArticleRead::query()
                 ->where('user_id', $user->id)
-                ->where('counted_for_payout', true)
-                ->where('created_at', '>=', $monthStart)->where('created_at', '<', $nextMonth)
+                ->where('read_percent', '>=', (int) config('services.impact.completed_read_percent', 80))
+                ->whereBetween('created_at', [$monthStart, $nextMonth])
                 ->count();
             $results[] = [
                 'month' => $monthStart->format('Y-m'),
@@ -114,7 +115,7 @@ class MemberImpactService
         $reads = ArticleRead::query()
             ->with('article.organizationProfile')
             ->where('user_id', $user->id)
-            ->where('counted_for_payout', true)
+            ->where('read_percent', '>=', (int) config('services.impact.completed_read_percent', 80))
             ->get();
 
         $transactionsByOrg = ImpactTransaction::query()
@@ -178,13 +179,12 @@ class MemberImpactService
         return ArticleRead::query()
             ->with(['article.organizationProfile'])
             ->where('user_id', $user->id)
-            ->where('counted_for_payout', true)
+            ->where('read_percent', '>=', (int) config('services.impact.completed_read_percent', 80))
             ->orderByDesc('created_at')
             ->limit(10)
             ->get()
             ->map(function (ArticleRead $r) use ($amountPerRead): array {
                 $article = $r->article;
-
                 return [
                     'article' => $article ? [
                         'public_id' => $article->public_id,
@@ -205,7 +205,6 @@ class MemberImpactService
     {
         $dates = ArticleRead::query()
             ->where('user_id', $user->id)
-            ->where('counted_for_payout', true)
             ->orderByDesc('created_at')
             ->pluck('created_at')
             ->map(fn ($d): string => Carbon::parse($d)->toDateString())
@@ -230,7 +229,6 @@ class MemberImpactService
     {
         $dates = ArticleRead::query()
             ->where('user_id', $user->id)
-            ->where('counted_for_payout', true)
             ->orderBy('created_at')
             ->pluck('created_at')
             ->map(fn ($d): string => Carbon::parse($d)->toDateString())

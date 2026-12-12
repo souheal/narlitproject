@@ -14,7 +14,6 @@ class PublicSearchService
         $type = (string) $request->query('type', 'all');
         $limit = min(max((int) $request->query('limit', 10), 1), 20);
 
-        $total = 0;
         $articles = [];
         $organizations = [];
 
@@ -24,7 +23,6 @@ class PublicSearchService
                     'articles' => $articles,
                     'organizations' => $organizations,
                     'total' => 0,
-                    'suggestions' => [],
                 ],
             ];
         }
@@ -32,17 +30,14 @@ class PublicSearchService
         $like = '%'.$query.'%';
 
         if ($type === 'all' || $type === 'articles') {
-            $stories = Article::query()
+            $articles = Article::query()
                 ->with('organizationProfile')
                 ->where('status', 'published')
                 ->where(function ($q) use ($like): void {
-                    $q->whereLike('title', $like)
-                        ->orWhereLike('excerpt', $like)
-                        ->orWhereLike('category', $like);
+                    $q->where('title', 'like', $like)
+                        ->orWhere('excerpt', 'like', $like);
                 })
-                ->orderByDesc('published_at')->orderBy('id');
-            $total += $stories->count();
-            $articles = $stories
+                ->orderByDesc('published_at')
                 ->limit($limit)
                 ->get()
                 ->map(fn (Article $article): array => $this->articleSummary($article))
@@ -51,16 +46,14 @@ class PublicSearchService
         }
 
         if ($type === 'all' || $type === 'organizations') {
-            $publishers = OrganizationProfile::query()
+            $organizations = OrganizationProfile::query()
                 ->where('verification_status', 'approved')
-                ->whereLike('organization_name', $like)
+                ->where('organization_name', 'like', $like)
                 ->withCount(['articles as published_articles_count' => function ($q): void {
                     $q->where('status', 'published');
                 }])
                 ->orderByDesc('published_articles_count')
-                ->orderBy('organization_name')->orderBy('id');
-            $total += $publishers->count();
-            $organizations = $publishers
+                ->orderBy('organization_name')
                 ->limit($limit)
                 ->get()
                 ->map(fn (OrganizationProfile $org): array => $this->organizationSummary($org))
@@ -72,8 +65,7 @@ class PublicSearchService
             'results' => [
                 'articles' => $articles,
                 'organizations' => $organizations,
-                'total' => $total,
-                'suggestions' => [],
+                'total' => count($articles) + count($organizations),
             ],
         ];
     }

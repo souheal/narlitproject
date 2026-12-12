@@ -18,17 +18,17 @@ const DEFAULT_FAQS: Faq[] = [
   {
     category: "Getting started",
     question: "How does NarLit work?",
-    answer: "Your qualifying reads help determine the share of the monthly nonprofit fund that each publisher receives.",
+    answer: "You subscribe monthly or yearly, and every time you read an article to completion, part of your subscription is donated to the nonprofit that published it. Your reading directly funds their mission.",
   },
   {
     category: "Getting started",
     question: "What counts as a completed read?",
-    answer: "Read for the time and percentage shown on the story, then mark it complete. Repeat reads within the displayed period only count once.",
+    answer: "An article is counted when you've scrolled through at least 80% of the content. Skimming won't count — the system rewards engaged reading.",
   },
   {
     category: "Billing",
     question: "How is my subscription split?",
-    answer: "The dashboard shows the current percentages for nonprofits, operations and growth. They apply to net subscription revenue.",
+    answer: "Roughly one third goes to nonprofits (weighted by what you read), one third to platform operations, and one third to growth and reach.",
   },
   {
     category: "Billing",
@@ -43,7 +43,7 @@ const DEFAULT_FAQS: Faq[] = [
   {
     category: "Impact",
     question: "How is my impact calculated?",
-    answer: "Your dashboard gives a per-read estimate. The final transfer depends on net revenue, qualifying reads across NarLit and any carried balance.",
+    answer: "Each completed read generates a fixed donation amount for the article's nonprofit. Your monthly impact is the sum of your completed reads for that month.",
   },
   {
     category: "Impact",
@@ -103,7 +103,7 @@ export default function HelpPage() {
           setError(payload?.message ?? "Failed to submit ticket.");
           return;
         }
-        setFeedback("Message received. Your reference is " + payload.data.ticket.public_id);
+        setFeedback("Your message was sent. We'll reply within 1 business day.");
         setSubject("");
         setMessage("");
       } catch { setError("Failed to submit ticket."); }
@@ -134,7 +134,7 @@ export default function HelpPage() {
             <a href="mailto:support@narlit.com" className="hm-panel" style={{ textDecoration: "none", color: "inherit", padding: 20 }}>
               <div style={{ fontSize: "2rem" }}>✉️</div>
               <h3 className="hm-panel-title">Email support</h3>
-              <p className="hm-panel-sub">support@narlit.com</p>
+              <p className="hm-panel-sub">support@narlit.com · replies within 1 business day</p>
             </a>
             <a href="https://narlit.com/status" target="_blank" rel="noopener noreferrer" className="hm-panel" style={{ textDecoration: "none", color: "inherit", padding: 20 }}>
               <div style={{ fontSize: "2rem" }}>📡</div>
@@ -191,8 +191,8 @@ export default function HelpPage() {
 
           <h3 className="hm-section-title" style={{ marginTop: 40, fontSize: "1.2rem" }}>Still need help?</h3>
           <form onSubmit={submitTicket} className="hm-panel" style={{ padding: 20 }}>
-            {feedback && <p role="status" className="narlit-feedback narlit-feedback-success">{feedback}</p>}
-            {error && <p role="alert" className="narlit-feedback narlit-feedback-error">{error}</p>}
+            {feedback && <p className="narlit-feedback narlit-feedback-success">{feedback}</p>}
+            {error && <p className="narlit-feedback narlit-feedback-error">{error}</p>}
 
             <label className="narlit-field">
               <span>Subject</span>

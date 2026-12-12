@@ -119,11 +119,11 @@ export default function ImpactPage() {
             <div>
               <p className="hm-welcome-kicker">Your journey</p>
               <h1 className="hm-welcome-title">
-                Estimated impact{" "}
+                You&apos;ve donated{" "}
                 <span className="hm-welcome-name">${totals?.donated_all_time ?? "0.00"}</span>
               </h1>
               <p className="hm-welcome-sub">
-                Across {totals?.organizations_supported ?? 0} nonprofits, through {totals?.articles_read ?? 0} completed reads. Actual payouts depend on net revenue and all readers’ qualifying activity.
+                Across {totals?.organizations_supported ?? 0} nonprofits, through {totals?.articles_read ?? 0} completed reads.
               </p>
             </div>
             <a href="/impact/share" className="hm-article-btn">
@@ -156,7 +156,7 @@ export default function ImpactPage() {
             <div className="hm-stat-card">
               <div className="hm-stat-icon hm-stat-icon-orange">$</div>
               <div className="hm-stat-value">${totals?.donated_all_time ?? "0.00"}</div>
-              <div className="hm-stat-label">Estimated total</div>
+              <div className="hm-stat-label">Total Donated</div>
               <div className="hm-stat-hint">${totals?.donated_this_month ?? "0.00"} this month</div>
             </div>
             <div className="hm-stat-card">
@@ -243,7 +243,7 @@ export default function ImpactPage() {
                     <span className="hm-article-cat">{o.reads} reads</span>
                   </div>
                   <h3 className="hm-article-title" style={{ fontSize: "1.2rem" }}>
-                    ${o.amount_donated} estimated
+                    ${o.amount_donated} donated
                   </h3>
                   <div className="hm-article-footer">
                     <span className="hm-article-time">
