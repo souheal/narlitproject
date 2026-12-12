@@ -52,6 +52,8 @@ test("annual savings only appear below the monthly equivalent", () => {
 
 test("yearly signup, verification, cancellation and retry", async ({page}) => {
   await page.goto("/");
+  await expect(page.locator("#pricing")).toContainText("$84 / year");
+  await expect(page.locator("#pricing")).toContainText("$7 / month");
   await page.getByRole("link", {name:"Choose yearly"}).click();
   await expect(page.getByRole("button", {name:/Yearly/})).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("form input")).toHaveCount(5);
@@ -62,10 +64,10 @@ test("yearly signup, verification, cancellation and retry", async ({page}) => {
   await page.getByRole("button", {name:"Verify email"}).click();
   const payment = page.waitForRequest(r => r.url().endsWith("/billing/checkout") && r.method() === "POST");
   await page.getByRole("button", {name:"Open Stripe checkout"}).click();
-  expect((await payment).postDataJSON()).toMatchObject({subscription_plan:"yearly", expected_price:"96.00"});
+  expect((await payment).postDataJSON()).toMatchObject({subscription_plan:"yearly", expected_price:"84.00"});
   await page.getByRole("link", {name:"Resume checkout"}).click();
   await expect(page.getByRole("button", {name:"Open Stripe checkout"})).toBeVisible();
-  await expect(page.getByText(/Yearly.*96/)).toBeVisible();
+  await expect(page.getByText(/Yearly.*84/)).toBeVisible();
   expect(await page.evaluate(() => sessionStorage.getItem("narlit.checkout"))).not.toContain("Testpass");
 });
 

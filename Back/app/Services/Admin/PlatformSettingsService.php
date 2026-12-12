@@ -100,7 +100,7 @@ class PlatformSettingsService
                         'key' => 'yearly',
                         'name' => 'Yearly',
                         'billing_interval' => 'yearly',
-                        'display_price' => '96.00',
+                        'display_price' => '84.00',
                         'stripe_price_id' => null,
                         'enabled' => true,
                         'founding_member_cap' => null,

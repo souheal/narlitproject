@@ -11,6 +11,10 @@ These changes address F01–F11, B01–B14 and E01 in Omar Alkhateeb’s review.
 5. Build Front with Node 24, `npm ci` and `npm run build`. Release both applications together, refresh cached Laravel configuration and restart queue workers. The web client sends a checkout proof from verification or asks a returning reader for their password.
 6. Check the enabled plans against Stripe prices, currency and monthly or yearly intervals. Configure the customer portal for payment method updates. Rehearse renewal, declined payment, plan change, cancellation, resume, a second subscription, refund and account closure with Stripe test mode before enabling live billing. Keep fake checkout disabled outside local testing. Live transfers require a separate explicit enablement.
 
+## Annual plan
+
+The default is $7 per month or $84 per year. Saved plans take precedence over these defaults. Before releasing to an installation with saved plans, open **Admin → Settings → Plans & pricing**. If the yearly plan is still $96, use **Match 12 monthly payments** and enter the ID of an active Stripe price for USD 84.00 recurring once a year. Save the amount and price ID together. Confirm that the public pricing page, signup and Stripe test checkout all show the same annual total. A mismatched price blocks checkout. Changing the catalog does not reprice existing Stripe subscriptions.
+
 ## Billing and operations
 
 Deliver these Stripe events to `/api/v1/stripe/webhook` with the matching webhook secret.

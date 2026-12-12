@@ -341,6 +341,45 @@ class NarlitReviewTest extends TestCase
         $this->assertSame('canceled', $this->sub->refresh()->status);
     }
 
+    public function test_default_yearly_checkout_matches_twelve_months_and_rejects_a_stale_quote(): void
+    {
+        $this->getJson('/api/v1/subscription/plans')->assertOk()
+            ->assertJsonPath('data.plans.0.display_price', '7.00')
+            ->assertJsonPath('data.plans.1.key', 'yearly')
+            ->assertJsonPath('data.plans.1.display_price', '84.00');
+
+        $this->sub->update(['status' => 'canceled']);
+        $order = ['email' => $this->reader->email, 'password' => 'LocalTest123!', 'subscription_plan' => 'yearly'];
+        $this->postJson('/api/v1/billing/checkout', $order + ['expected_price' => '96.00'])->assertStatus(409);
+        $this->postJson('/api/v1/billing/checkout', $order + ['expected_price' => '84.00'])
+            ->assertOk()->assertJsonPath('data.plan', 'yearly')->assertJsonPath('data.amount', '84.00');
+        $this->assertDatabaseHas('subscriptions', ['plan' => 'yearly', 'status' => 'active', 'amount' => 84]);
+    }
+
+    public function test_yearly_checkout_rejects_old_stripe_amount_before_creating_a_session(): void
+    {
+        $this->sub->update(['status' => 'canceled']);
+        config(['services.stripe.fake_checkout' => false]);
+        $settings = app(PlatformSettingsService::class);
+        $plans = $settings->defaults()['subscription_plans'];
+        $plans['plans'][1]['stripe_price_id'] = 'price_yearly';
+        $settings->update('subscription_plans', $plans, $this->admin, request());
+
+        $price = ['id' => 'price_yearly', 'object' => 'price', 'currency' => 'usd', 'active' => true,
+            'unit_amount' => 8400, 'recurring' => ['interval' => 'year', 'interval_count' => 1]];
+        $this->responses = [array_replace($price, ['unit_amount' => 9600]), $price, [
+            'id' => 'cs_yearly', 'object' => 'checkout.session', 'expires_at' => time() + 1800,
+            'url' => 'https://checkout.stripe.test/yearly',
+        ]];
+
+        $order = ['email' => $this->reader->email, 'password' => 'LocalTest123!',
+            'subscription_plan' => 'yearly', 'expected_price' => '84.00'];
+        $this->postJson('/api/v1/billing/checkout', $order)->assertStatus(409);
+        $this->assertCount(1, $this->requests);
+        $this->postJson('/api/v1/billing/checkout', $order)->assertOk()->assertJsonPath('data.checkout_session_id', 'cs_yearly');
+        $this->assertSame('price_yearly', $this->requests[2][2]['line_items'][0]['price']);
+    }
+
     public function test_checkout_requires_proof_and_rechecks_the_displayed_price(): void
     {
         $this->sub->update(['status' => 'canceled']);

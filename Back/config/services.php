@@ -45,7 +45,7 @@ return [
         'success_url' => env('STRIPE_CHECKOUT_SUCCESS_URL', rtrim(env('FRONTEND_URL', env('APP_URL', '')), '/').'/billing/success'),
         'cancel_url' => env('STRIPE_CHECKOUT_CANCEL_URL', rtrim(env('FRONTEND_URL', env('APP_URL', '')), '/').'/billing/cancel'),
         'monthly_amount' => 700,
-        'yearly_amount' => 9600,
+        'yearly_amount' => 8400,
         'currency' => 'USD',
     ],
 
